@@ -50,6 +50,9 @@ deleted. Reading it again is harmless because of the version rules above.
 - Any natural answer is accepted. The reference is one example.
 - Issues are `error`, `register` or `style`. The rating is computed from the issues
   (`ratingFor`), not chosen by the model. Style never lowers it.
+- The grader is told whether the answer was spoken. A correction that sounds the same (暑い for 熱い) is
+  dropped for speech, where the transcriber chose the kanji, and becomes a style note for typing.
+  `settleIssue` in `server/grade.ts` enforces this, because the prompt alone did not.
 - Bump `GRADER_VERSION` when the prompt or schema changes. Run `npm run eval:grader`
   after any change to the prompt, schema or model.
 
@@ -58,7 +61,8 @@ deleted. Reading it again is harmless because of the version rules above.
   `verbatim` mode with `store: false`. Never send the expected answer or any hint with it, and never
   use `smart` mode: both hide the learner's mistakes.
 - The transcript goes into the answer box to be checked before grading. `Attempt.heard` keeps the
-  original transcript. Practice recordings stay in memory and are never saved.
+  original transcript. A mishearing noticed after grading can be fixed and graded again; only the
+  final grade is saved. Practice recordings stay in memory and are never saved.
 - Settings has a speech test (`src/speechPairs.ts`) that measures how often transcription corrects
   a deliberate mistake. Repeat it if the speech service changes.
 

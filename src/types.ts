@@ -107,6 +107,7 @@ export interface GradeRequest {
   audience: Audience | null;
   reference: string;
   answer: string;
+  spoken: boolean; // the answer is a transcript, so its kanji are not the learner's choice
 }
 
 /** The version 1 record, still read from localStorage and old backups. */

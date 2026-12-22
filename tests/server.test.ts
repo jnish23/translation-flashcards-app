@@ -68,8 +68,18 @@ test('a grade records its model and prompt version; unusable answers become a cl
 });
 
 test('grades with missing or invalid parts are rejected', () => {
-  assert.deepEqual(parseGrade(JSON.stringify(g)), g);
-  for (const bad of [null, { ...g, conveys_intent: 'yes' }, { ...g, issues: [null] }, { ...g, issues: [{ ...issue('error', 'minor'), kind: 'other' }] }, { ...g, improved: {} }]) assert.throws(() => parseGrade(JSON.stringify(bad)));
+  assert.deepEqual(parseGrade(JSON.stringify(g), false), g);
+  for (const bad of [null, { ...g, conveys_intent: 'yes' }, { ...g, issues: [null] }, { ...g, issues: [{ ...issue('error', 'minor'), original_reading: 'あ', replacement_reading: 'い', kind: 'other' }] }, { ...g, improved: {} }]) assert.throws(() => parseGrade(JSON.stringify(bad), false));
+});
+
+test('a kanji that sounds the same is dropped when spoken, and only a note when typed', () => {
+  const raw = (original_reading: string, replacement_reading: string) => JSON.stringify({ ...g, issues: [{ ...issue('error', 'major'), original_reading, replacement_reading }] });
+  const kinds = (text: string, spoken: boolean) => parseGrade(text, spoken).issues.map((i) => `${i.kind} ${i.severity}`);
+  assert.deepEqual(kinds(raw('あつい', 'アツイ。'), true), []);
+  assert.deepEqual(kinds(raw('あつい', 'あつい'), false), ['style minor']);
+  for (const spoken of [true, false]) for (const text of [raw('あける', 'はける'), raw('', '')]) assert.deepEqual(kinds(text, spoken), ['error major']);
+  assert.deepEqual(parseGrade(raw('あける', 'はける'), true).issues, [issue('error', 'major')]); // readings are not stored
+  assert.deepEqual([gradeRequest(ask).spoken, gradeRequest({ ...ask, spoken: true }).spoken], [false, true]);
 });
 
 test('the rating follows from the issues: style never counts against you', () => {

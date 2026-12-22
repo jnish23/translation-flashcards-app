@@ -485,3 +485,29 @@ test('speech test: records, resumes after a reload, and reports what was correct
   await expect(page.getByText('2 were quietly corrected.')).toBeVisible();
   await expect(page.getByText('good enough to grade from speech')).toBeVisible();
 });
+
+test('a mishearing noticed after grading can be fixed and graded again', async ({ page }) => {
+  await page.route('**/api/transcribe', (route) => route.fulfill({ json: { text: 'あけるから' } }));
+  const asked: Record<string, unknown>[] = [];
+  await page.route('**/api/grade', (route) => {
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({ json: asked.length === 1 ? grade({ conveys_intent: false }) : grade() });
+  });
+  await page.goto('/');
+  await speak(page, 'Speak your answer');
+  await page.getByRole('button', { name: 'Check my answer' }).click();
+  await expect(page.getByRole('heading', { name: 'Not quite' })).toBeVisible();
+  await page.getByRole('button', { name: 'It misheard me, fix the text' }).click();
+  const box = page.getByLabel('Is this what you said?');
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('あけるから');
+  await expect(page.getByLabel('Your recording')).toBeVisible();
+  await box.fill('あついから');
+  await page.getByRole('button', { name: 'Check my answer' }).click();
+  await expect(page.getByRole('heading', { name: 'Natural and correct' })).toBeVisible();
+  await page.screenshot({ path: 'screenshots/misheard.png', fullPage: true });
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByText('4 left')).toBeVisible();
+  expect(asked.map((a) => [a.answer, a.spoken])).toEqual([['あけるから', true], ['あついから', true]]);
+  expect(await stored(page, 'attempts')).toMatchObject([{ heard: 'あけるから', answer: 'あついから', rating: 'good', disputed: false }]);
+});

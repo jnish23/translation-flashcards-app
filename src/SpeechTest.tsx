@@ -64,7 +64,7 @@ export function SpeechTest() {
           <p className="review-card__label">{done + 1} of {CLIPS.length}{next.mistake && ' · the mistake is deliberate'}</p>
           <p className="reference__japanese" lang="ja">{next.text}</p>
           <p lang="ja">{next.kana}</p>
-          <p>Read it exactly as written, at your normal speed.</p>
+          <p>Read it exactly as written, at your normal speed. If you said the mistake but the text comes back corrected, leave it: that is what this test counts.</p>
           <RecordButton key={next.id} label={busy ? 'Writing down what you said…' : 'Record'} disabled={busy} onClip={(clip) => void record(next.id, next.pair, clip)} />
           {error && <p className="record-error" role="alert">{error}</p>}
           {previous && last && (

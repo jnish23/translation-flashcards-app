@@ -4,7 +4,7 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 
 ## Milestones
 1. **Typed practice you can trust**: built on branch `milestone-1-typed-practice`. The Vercel preview works: sign-in and a practice session were done there on 2026-12-22. Not in production yet.
-2. **Speaking**: built on the same branch. Not yet tried with a real Gemini key or a real voice. The 60-clip speech test in Settings still has to be recorded by the learner.
+2. **Speaking**: built on the same branch. Recording, transcription and grading work on the learner's Android phone (2026-12-22). The 60-clip speech test is being recorded.
 3. "I couldn't say it": capture, approve the Japanese, then make a card. Export unverified sentences for family to check.
 4. Grammar and register drills.
 5. Role-play, reviewed afterwards.
@@ -20,6 +20,7 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 - 2026-12-22: Romaji converts to hiragana while typing (`src/romaji.ts`, WanaKana plus fixes for double n, tch and capitals).
 - 2026-12-22: Speech to text is `gemini-transcribe-1`, free tier by the learner's choice (Google may use the recordings), or about $0.25 a month with billing on. Claude's docs list no audio input. If the speech test shows fewer than 90% of mistakes surviving, compare a second service; the test clips are kept on the device (Cache Storage, `speech-test`) for that.
 - "Hear it" uses the device's own Japanese voice, so it is free, and its quality depends on the phone.
+- 2026-12-22: Same-sounding kanji (暑い for 熱い) cost nothing: ignored when spoken, a note when typed. A word that sounds different is still graded as heard, and "It misheard me" lets the learner fix the text and grade again.
 
 ## Grader comparison (2026-12-22)
 53 answers with expected grades, `tests/grader/cases.json`, prompt g1 unless noted. Run through Claude Code
@@ -33,13 +34,16 @@ subagents in batches, **not** through the app's API path, so treat the numbers a
 | Haiku 5.5 | high | 50 | 1 | 2 |
 | Sonnet 5.6 | low | 53 | 0 | 0 |
 
-Prompt g2 (current) tells the grader to judge the sound, not the spelling. g1 marked 暑い for
+Prompt g3 (current), Haiku 5.5 at the subagent's default effort, with spoken examples added: 60 of 60.
+The first draft of g3 got 56 of 58 and accepted 開ける for はける, so the sound rule was tightened.
+
+Prompt g2 told the grader to judge the sound, not the spelling. g1 marked 暑い for
 熱い as a mistake. What Haiku still misses is borderline wording; it caught every clearly wrong answer.
 One run each. The expected grades were written by a model and have not been checked by a person.
 
 ## Not verified yet
-- Real transcription: accuracy, speed, and whether it corrects mistakes. Tests use a fake microphone and fake replies.
-- A real Claude API call through the app, and `npm run eval:grader`.
+- How often transcription corrects mistakes. Early sign: 待ちてください came back as 待ってください.
+- `npm run eval:grader` against the real API.
 - Neon: the SQL has only run against a stand-in. After the first deployment, back up, then restore in a private window.
 - Romaji conversion on a real phone keyboard. Android was only simulated.
 - All 40 starter sentences: reviewed by models only.
@@ -55,6 +59,5 @@ One run each. The expected grades were written by a model and have not been chec
 
 ## Next
 - `GEMINI_API_KEY` is in Vercel. Record the speech test on the phone and note the result here.
-- Ask which phone and browser is used.
 - Run `npm run eval:grader` with a real key.
 - Then milestone 3.

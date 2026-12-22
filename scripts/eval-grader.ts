@@ -8,7 +8,7 @@ import type { Rating } from '../src/types.js';
 import { DEFAULT_MODEL } from '../server/claude.js';
 import { grade } from '../server/grade.js';
 
-interface Case { id: string; item: string; answer: string; allow: Rating[]; why: string }
+interface Case { id: string; item: string; answer: string; spoken?: boolean; allow: Rating[]; why: string }
 const ORDER: Rating[] = ['again', 'hard', 'good'];
 
 const model = process.argv[2] ?? DEFAULT_MODEL;
@@ -20,7 +20,7 @@ const run = async (c: Case) => {
   if (!item) throw new Error(`${c.id} points at a missing starter: ${c.item}`);
   const started = Date.now();
   try {
-    const { grade: g, usage } = await grade({ ...item, reference: item.kanji, answer: c.answer }, model);
+    const { grade: g, usage } = await grade({ ...item, reference: item.kanji, answer: c.answer, spoken: c.spoken ?? false }, model);
     const rating = ratingFor(g);
     const rank = ORDER.indexOf(rating);
     const verdict = c.allow.includes(rating) ? 'ok' : rank < Math.min(...c.allow.map((a) => ORDER.indexOf(a))) ? 'too strict' : 'too lenient';

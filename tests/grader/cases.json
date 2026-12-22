@@ -51,5 +51,12 @@
   {"id": "w11", "item": "c-more", "answer": "Do you want more?", "allow": ["again"], "why": "not Japanese"},
   {"id": "w12", "item": "c-shoes", "answer": "自分で靴着れる？", "allow": ["hard"], "why": "着る for shoes"},
   {"id": "w13", "item": "c-hand", "answer": "車が行くから、手をつながないでね", "allow": ["again"], "why": "opposite instruction"},
-  {"id": "w14", "item": "s-seat", "answer": "すみません、ここ開けてもいいですか？", "allow": ["again"], "why": "asks to open (開けて) or clear (空けて) something"}
+  {"id": "w14", "item": "s-seat", "answer": "すみません、ここ開けてもいいですか？", "allow": ["again"], "why": "asks to open (開けて) or clear (空けて) something"},
+  {"id": "s01", "item": "c-hot", "answer": "暑いからフーフーしてね。", "spoken": true, "allow": ["good"], "why": "the transcriber chose the kanji (real case)"},
+  {"id": "s02", "item": "c-hot", "answer": "厚いから、ふーふーしてね", "spoken": true, "allow": ["good"], "why": "transcriber's kanji"},
+  {"id": "s03", "item": "c-shoes", "answer": "自分で靴吐ける？", "spoken": true, "allow": ["good"], "why": "transcriber's kanji"},
+  {"id": "s04", "item": "c-shoes", "answer": "自分で靴開ける？", "spoken": true, "allow": ["again", "hard"], "why": "a different sound still counts"},
+  {"id": "s05", "item": "c-hot", "answer": "暑いだからふーふーしてね", "spoken": true, "allow": ["hard"], "why": "wrong kanji is ignored, だから after an adjective is not"},
+  {"id": "s06", "item": "c-jacket", "answer": "寒いから、上着切ろうね", "spoken": true, "allow": ["again", "hard"], "why": "きろう is not きよう"},
+  {"id": "s07", "item": "c-bath", "answer": "お風呂の時間だよ。一緒に払おう。", "spoken": true, "allow": ["again", "hard"], "why": "はらおう is not はいろう"}
 ]

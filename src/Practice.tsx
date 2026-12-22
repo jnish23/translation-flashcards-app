@@ -193,7 +193,7 @@ function Card({ item, production, repeat, left, onNext }: {
     setError('');
     try {
       const { prompt, context, audience, kanji } = item;
-      const next = await gradeAnswer({ prompt, context, audience, reference: kanji, answer: typed });
+      const next = await gradeAnswer({ prompt, context, audience, reference: kanji, answer: typed, spoken: heard !== null });
       setGrade(next);
       setRating(ratingFor(next));
       setPhase('answered');
@@ -207,6 +207,13 @@ function Card({ item, production, repeat, left, onNext }: {
     setError('');
     setRating(suggestion);
     setPhase('answered');
+  }
+
+  /** Back to the transcript. Nothing is saved until Next, so the wrong grade leaves no trace. */
+  function misheard() {
+    setGrade(null);
+    setRating(null);
+    setPhase('ask');
   }
 
   async function next() {
@@ -240,7 +247,8 @@ function Card({ item, production, repeat, left, onNext }: {
             <textarea
               id="answer" className="input-textarea" lang="ja" rows={2} maxLength={500} autoComplete="off"
               placeholder="Or type it. Romaji turns into hiragana." aria-describedby={heard === null ? undefined : 'heard-note'}
-              autoFocus={!canRecord || matchMedia('(pointer: fine)').matches} // on a phone the keyboard would cover the microphone
+              // On a phone the keyboard would cover the microphone, so wait until there is a transcript to fix.
+              autoFocus={!canRecord || heard !== null || matchMedia('(pointer: fine)').matches}
               value={answer} disabled={phase !== 'ask'}
               autoCapitalize="none" autoCorrect="off" spellCheck={false}
               onChange={type}
@@ -277,6 +285,7 @@ function Card({ item, production, repeat, left, onNext }: {
             </h2>
             {answer.trim() && <p><strong>You:</strong> <span lang="ja">{answer.trim()}</span></p>}
             {clip && <Playback clip={clip} />}
+            {heard !== null && <button type="button" className="export-btn" disabled={saving} onClick={misheard}>It misheard me, fix the text</button>}
             {grade && <GradeDetails grade={grade} answer={answer} />}
             <Reference item={item} label={grade ? 'One way to say it' : 'Answer'} />
 

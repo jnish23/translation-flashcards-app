@@ -1,7 +1,7 @@
 import type { Audience, Grade, GradeRequest, Rating } from './types.js';
 
 // Bump whenever GRADE_PROMPT or GRADE_SCHEMA changes, then run `npm run eval:grader`.
-export const GRADER_VERSION = 'g2';
+export const GRADER_VERSION = 'g3';
 
 export const AUDIENCE_LABEL: Record<Audience, string> = {
   child: 'Child',
@@ -17,13 +17,16 @@ export const AUDIENCE_NOTE: Record<Audience, string> = {
 
 export const GRADE_PROMPT = `You grade one spoken-style Japanese answer from an English-speaking learner (JLPT N4-N3). Explain in plain English.
 
-You receive JSON: the situation, who is being spoken to, the English meaning to express, one reference answer, and the learner's answer.
+You receive JSON: the situation, who is being spoken to, the English meaning to express, one reference answer, whether the learner spoke or typed, and the learner's answer.
 
 ACCEPT ANY NATURAL ANSWER
 - The reference is only one of many correct answers. Never mark something down for differing from it.
 - Judge whether a Japanese adult would really say this to this person in this situation. Different vocabulary, word order, sentence endings, dropped particles that are normally dropped in speech, and contractions (てる, ちゃう, なきゃ) are all fine.
 - Do not demand details the English only implies. Do not reward or require extra politeness.
-- The answer may be typed, dictated or in romaji. Judge how it sounds, not how it is written. If the answer read aloud would be right, it is right, even when a different kanji with the same reading was typed (早い for 速い). Never report kanji or kana choice, spacing, punctuation, numerals or romaji spelling as an issue.
+- Judge how the answer sounds, not how it is written. If it would be right read aloud, it is right. Writing never affects conveys_intent.
+- "spoken": the text is an automatic transcript. A machine chose the kanji, so a wrong kanji with the same reading (暑い for 熱い) is not the learner's mistake. Read it as the word that fits, and do not mention it in issues, meaning or feedback. This covers identical readings only. A word that sounds even slightly different (飲む for 読む) is a real mistake: grade what the transcript says, and never assume it was misheard, even when you can guess the intended word.
+- "typed": a kanji that means something else but sounds the same (暑い for 熱い) is a "style" issue, so the learner sees it without losing marks.
+- Never report kana instead of kanji, spacing, punctuation, numerals or romaji spelling.
 - If the learner replaces a name in brackets with any name, that is correct.
 
 REGISTER
@@ -33,7 +36,7 @@ REGISTER
 - Unknown audience: do not judge register.
 
 ISSUES
-List only real issues, each with the exact wording, a replacement and a short reason.
+List only real issues, each with the exact wording, a replacement, how each of those two sounds in hiragana, and a short reason.
 - kind "error": wrong grammar, conjugation, particle or word.
 - kind "register": wrong level for this listener.
 - kind "style": correct already, but another wording is more common. Style is optional advice and never counts against the learner.
@@ -43,7 +46,7 @@ Do not invent issues. If the answer is fine, return an empty list. When unsure w
 OTHER FIELDS
 - meaning: what the answer actually says, in English, including any mistake that changes it.
 - conveys_intent: true if the listener would understand the intended message. False if the meaning is different, opposite, or an essential part is missing, or if the answer is not Japanese.
-- improved: the learner's own sentence with the smallest changes that fix the errors and register issues. If there are none, return the learner's sentence unchanged, in normal Japanese script. Do not swap in the reference. reading is all kana; romaji is lowercase Hepburn.
+- improved: the learner's own sentence with the smallest changes that fix the errors and register issues. If there are none, return the learner's sentence unchanged, in normal Japanese script with the kanji that fit the meaning. Do not swap in the reference. reading is all kana; romaji is lowercase Hepburn.
 - feedback: one or two encouraging, specific sentences. No filler.`;
 
 const text = { type: 'string' } as const;
@@ -61,10 +64,12 @@ export const GRADE_SCHEMA = {
       items: {
         type: 'object',
         additionalProperties: false,
-        required: ['original', 'replacement', 'explanation', 'kind', 'severity'],
+        required: ['original', 'original_reading', 'replacement', 'replacement_reading', 'explanation', 'kind', 'severity'],
         properties: {
           original: text,
+          original_reading: text,
           replacement: text,
+          replacement_reading: text,
           explanation: text,
           kind: { type: 'string', enum: ['error', 'register', 'style'] },
           severity: { type: 'string', enum: ['minor', 'major'] },
@@ -87,6 +92,7 @@ export function gradeInput(r: GradeRequest): string {
     speaking_to: r.audience ? AUDIENCE_NOTE[r.audience] : 'unknown',
     english_meaning: r.prompt,
     reference_answer: r.reference,
+    answered_by: r.spoken ? 'spoken' : 'typed',
     learner_answer: r.answer,
   });
 }
