@@ -127,7 +127,7 @@ function RivalTest({ rival }: { rival: Rival }) {
     setNote('');
     const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     let missing = 0;
-    let refusals = 0;
+    let failures = 0; // in a row, on the same clip
     try {
       const clips = await savedClips();
       for (const c of CLIPS) {
@@ -139,16 +139,16 @@ function RivalTest({ rival }: { rival: Rival }) {
             transcript = await transcribe(await file.blob(), rival);
           } catch (err) {
             const status = err instanceof ApiError ? err.status : 0;
-            if (status === 429 && ++refusals < 3) {
-              setState('waiting');
-              await pause(LIMIT_WAIT);
+            if ([0, 429, 502].includes(status) && ++failures < 3) { // no connection, over the limit, or no usable reply
+              if (status === 429) setState('waiting');
+              await pause(status === 429 ? LIMIT_WAIT : PACE);
               setState('running');
               continue;
             }
             if (status !== NOTHING_HEARD) throw err;
           }
           if (!mounted.current) return;
-          refusals = 0;
+          failures = 0;
           keep({ ...saved(rivalKey(rival)), [c.id]: { transcript, heard: whatWasHeard(c.pair, transcript) } });
           await pause(PACE);
         }

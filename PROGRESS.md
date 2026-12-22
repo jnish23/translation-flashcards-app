@@ -49,7 +49,7 @@ One run each. The expected grades were written by a model and have not been chec
 - Whichever transcriber wins needs a fresh set of sentences to confirm it, since this set chose it.
 
 ## Not verified yet
-- Whether `gemini-helium` or `gemini-3.5-flash-lite`, told to write sounds in hiragana, keep more mistakes. Neither has been called for real. Their free limits are not published.
+- Whether `gemini-helium` or `gemini-3.5-flash-lite`, told to write sounds in hiragana, keep more mistakes. Flash-Lite works on the free tier. Helium timed out at its default "high" thinking, so both now use "minimal"; that is not yet confirmed to fix it. Their free limits are not published.
 - `npm run eval:grader` against the real API.
 - Neon: the SQL has only run against a stand-in. After the first deployment, back up, then restore in a private window.
 - Romaji conversion on a real phone keyboard. Android was only simulated.

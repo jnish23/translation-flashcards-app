@@ -50,7 +50,7 @@ test('transcribe: a general model gets instructions but never the sentence, and 
   assert.equal(mock.mock.callCount(), 0);
   assert.deepEqual(await (await post({ ...clip, engine: 'gemini-helium' })).json(), { text: 'さむいでした' });
   const sent = JSON.parse((mock.mock.calls[0].arguments as unknown as [string, RequestInit])[1].body as string);
-  assert.deepEqual([sent.model, sent.store, sent.generation_config, sent.input[1]], ['gemini-helium', false, undefined, { type: 'audio', data: 'AAAA', mime_type: 'audio/m4a' }]);
+  assert.deepEqual([sent.model, sent.store, sent.generation_config, sent.input[1]], ['gemini-helium', false, { thinking_level: 'minimal' }, { type: 'audio', data: 'AAAA', mime_type: 'audio/m4a' }]);
   // No sentence from the test may leak into the instructions.
   for (const c of CLIPS) assert.ok(!sent.system_instruction.includes(c.kana.slice(-7)) && !sent.system_instruction.includes(c.text));
 });

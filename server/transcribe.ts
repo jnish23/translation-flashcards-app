@@ -38,7 +38,8 @@ export async function transcribe(body: Record<string, unknown>): Promise<{ text:
         ...(engine === MODEL
           // "smart" mode tidies grammar, which would hide mistakes.
           ? { input: [audio], generation_config: { transcription_config: { language_codes: ['ja-JP'], mode: 'verbatim' } } }
-          : { system_instruction: BY_EAR, input: [{ type: 'text', text: 'Write down this recording.' }, audio] }),
+          // Helium thinks hard by default and ran past the time limit. More thinking could also mean more tidying.
+          : { system_instruction: BY_EAR, input: [{ type: 'text', text: 'Write down this recording.' }, audio], generation_config: { thinking_level: 'minimal' } }),
         store: false, // otherwise Google keeps the recording for 55 days
       }),
     });

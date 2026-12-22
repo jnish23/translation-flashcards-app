@@ -515,10 +515,11 @@ test('a mishearing noticed after grading can be fixed and graded again', async (
 test('other transcribers rerun the saved recordings, wait out the limit, and report invented mistakes', async ({ page }) => {
   await page.clock.install();
   const sent: Record<string, string>[] = [];
-  let limited = true;
+  const failures = [429, 502]; // the free limit, then one slow reply
   await page.route('**/api/transcribe', (route) => {
     sent.push(route.request().postDataJSON());
-    if (limited) { limited = false; return route.fulfill({ status: 429, json: { error: 'Limit.' } }); }
+    const status = failures.shift();
+    if (status) return route.fulfill({ status, json: { error: 'No.' } });
     return route.fulfill({ json: { text: 'こうえんにあそびました' } });
   });
   await page.goto('/');
@@ -537,7 +538,9 @@ test('other transcribers rerun the saved recordings, wait out the limit, and rep
   await expect(page.getByRole('button', { name: /Waiting a minute/ })).toBeVisible();
   await page.clock.runFor(60_000);
   await expect.poll(() => sent.length).toBe(2);
-  expect(sent[1]).toEqual({ audio: 'YWJj', type: expect.stringMatching(/^audio\/webm/), engine: 'gemini-helium' });
+  await expect(page.getByRole('button', { name: /Listening to your recordings/ })).toBeVisible();
+  await expect.poll(async () => { await page.clock.runFor(1_000); return sent.length; }).toBe(3);
+  expect(sent[2]).toEqual({ audio: 'YWJj', type: expect.stringMatching(/^audio\/webm/), engine: 'gemini-helium' });
   await expect(page.getByText('59 of 60')).toBeVisible();
   await page.clock.runFor(6_000);
   await expect(page.getByText('29 of 29 mistakes came through')).toBeVisible();
