@@ -1,8 +1,6 @@
-# Japanese SRS Translator
+# Japanese speaking practice
 
-A personal Japanese learning tool: translate English into natural Japanese, check your own Japanese attempts, and save useful phrases as SRS flashcards.
-
-It runs as a web/PWA app or a bundled Capacitor Android app. There's no backend, no account, and nothing leaves your machine except the translation request to the LLM provider you choose.
+A personal app for saying everyday Japanese out loud. It gives you a situation and a listener (your child, a friend, another parent), you answer in Japanese, and it grades the answer and brings it back when you are about to forget it.
 
 ## Why I built it
 
@@ -12,85 +10,48 @@ I wanted a tool where the context is part of the question, and where the answer 
 
 ## What it does
 
-- **Japanese feedback.** Enter your own Japanese and get its interpreted English meaning, separate grammar and naturalness assessments, explanations of corrections, and a chunk-by-chunk breakdown of one recommended version. Already-natural wording is confirmed and preserved. Use the optional Context / what I mean box for audience, situation, intended English meaning, or any combination. If it only describes audience/register, the tutor does not invent a meaning comparison.
-- **Automatic input routing.** The Learn tab defaults to Auto: kana or kanji selects Japanese checking immediately. For Latin input, the same tutor request distinguishes English from romanized Japanese (romaji) on submission. Romaji attempts are shown in Japanese script alongside the feedback, without rewriting your input as you type. For ambiguous short phrases, Auto prefers English; choose Translate or Check Japanese to override.
-- **Context-aware translation.** Each query takes the phrase plus a context line (who, where, how formal). The default context is "parental casual", since that's my most common situation.
-- **Three options, not one.** Options differ in register and nuance on purpose, and each comes with an explanation.
-- **Save as flashcards.** Japanese checks save the recommendation’s English meaning on the front and natural Japanese plus a short usage note on the back. Detailed teaching stays in the current result until the next request; it is not stored. Save a translation option as a production card (English → Japanese), and optionally add a recognition card (Japanese → English) for the same phrase.
-- **Spaced-repetition review.** Cards are scheduled with SM-2. Furigana renders over kanji and can be toggled off to test yourself.
-- **Searchable phrase library.** Search across English, kanji, reading, romaji, and context. Matching is Unicode-normalized, so full-width and half-width input both work.
-- **Anki export.** Export the deck as a tab-separated file you can import into Anki.
-- **Installable and offline-capable.** It's a PWA, so reviews work offline straight from local storage.
-- **Multi-provider with automatic fallback.** Paste a key from DeepSeek, Anthropic, or Google Gemini. The provider is detected from the key prefix. You can add a backup key, and if the primary provider is down, rate-limited, or out of credit, the request retries on the backup.
+- **Practice.** A daily session of up to 25 prompts, 5 of them new. You answer in your own words and any natural answer is accepted.
+- **Grading that separates mistakes from taste.** Real mistakes, the wrong tone for the listener, and optional style tips are shown separately. Style never lowers the grade, and you can overrule any grade.
+- **Translate and check.** Three natural options for an English phrase, or feedback on Japanese you wrote, for the listener you choose. Save the good ones.
+- **Honest labels.** Japanese written by a model says "Unverified" until you record who checked it.
+- **Scheduling.** FSRS-6. A missed week does not pile up: sessions stay capped and new phrases wait.
+- **Safe data.** Phrases and history live on the device and work offline. A copy goes to your own database after each session, and you can export or import a file.
 
-
-**Implementing an algorithm from its spec.**
-- SM-2 is implemented from scratch in [`src/sm2.ts`](src/sm2.ts) with fixed constants (ease floor of 1.3, 1-day then 6-day first intervals, quality mapped from a two-button Again/Good scale).
-- The review queue is recomputed fresh each time the review screen opens, so there's no stale state to drift out of sync.
-
-**Stack:** TypeScript, React 19, Vite, vite-plugin-pwa (Workbox), Anthropic and Google Generative AI SDKs, plain `fetch` for DeepSeek, Oxlint.
+**Stack:** TypeScript, React 19, Vite, vite-plugin-pwa, ts-fsrs, IndexedDB, Vercel Functions, Claude API, Neon Postgres, Oxlint, Playwright.
 
 ## Run it locally
 
+Use Node.js 24 or later.
+
 ```bash
-git clone https://github.com/jnish23/translation-flashcards-app.git
-cd translation-flashcards-app
 npm install
+cp .env.example .env.local   # then fill it in
 npm run dev
 ```
 
-Open the app, go to **Settings**, and paste an API key. The key is stored in your browser's `localStorage` and only sent to the provider it belongs to.
+Stop and start `npm run dev` after editing `.env.local`. Without any settings the app still works: you compare your answers yourself instead of having them graded.
 
-| Key prefix | Provider | Model |
-| --- | --- | --- |
-| `sk-` | DeepSeek | `deepseek-flash` |
-| `sk-ant-` | Anthropic | `claude-sonnet-4-6` |
-| anything else | Google Gemini | `gemini-3.1-flash-lite` |
+## Put it online
 
-To try the Progressive Web App (PWA) and offline behavior, use a production build, since the service worker is intentionally off in dev:
-
-```bash
-npm run build
-npm run preview
-```
-
-## Project layout
-
-```
-src/
-  translate.ts     # shared provider adapters and fallback for both learning tasks
-  learning.ts      # input routing, tutor prompts, task-specific response validation
-  LearningResults.tsx # saveable translation options and Japanese teaching feedback
-  cards.ts         # existing card creation format and scheduling defaults
-  sm2.ts           # SM-2 scheduling and due-card selection
-  storage.ts       # localStorage persistence for cards
-  exportAnki.ts    # TSV export for Anki
-  App.tsx          # learn / deck / review / phrases / settings views
-  ReviewSession.tsx# review flow with furigana rendering
-  types.ts         # Card, task, translation, and Japanese-check response types
-```
+In Vercel, under Settings, Environment Variables, add the names in [`.env.example`](.env.example) for Production, then deploy. Open the app, go to Settings, and sign in with your passcode.
 
 ## Checks
 
-Use Node.js 24 or later (the tests use Node’s built-in TypeScript support and test runner):
-
 ```bash
-npm test
+npm test                 # scheduling, backups, server, response checks
+npm run test:ui          # main flows in a browser (npx playwright install chromium first)
 npm run lint
 npm run build
+npm run eval:grader      # the real grader on tests/grader/cases.json; uses API credit
 ```
 
-Tests mock provider responses; they do not send phrases or keys to live providers. They cover task routing, response validation (including incomplete optional meaning comparisons), all three provider adapters, Auto responses, fallback, and saved-card compatibility. The representative feedback fixtures are UI contracts, not a linguistic evaluation of the models.
+Run `eval:grader` whenever the grading prompt or model changes. Add a model name to compare: `npm run eval:grader -- claude-sonnet-5-6`.
 
-## What I'd do next
+## Android app (paused)
 
-- Broader unit tests for the scheduler
-- A small eval set of phrase + context pairs to compare models on register accuracy and naturalness
-- Review analytics: retention rate, ease-factor drift, and cards that keep failing
-- Optional sync so the deck survives a cleared browser
-- Apple app
+The Capacitor build in `android/` cannot reach the server functions yet, so grading and translation do not work there. Use the web app and "Add to Home screen" instead. To move cards from the Android app, export a backup there and import it in the web app under Settings.
 
-## Install on your Android phone
+### Build notes
 
 1. Install [Android Studio](https://developer.android.com/studio) 2025.2.1 or newer. Let its setup wizard install the Android SDK and bundled JDK. This project uses Capacitor 8.6, Java 21, compile/target SDK 36, minimum SDK 24 (Android 7).
 2. In Android Studio → Settings → Android SDK, install Android SDK Platform 36, SDK Build Tools, and Platform Tools. Set Gradle JDK to the bundled JDK (21 or newer).

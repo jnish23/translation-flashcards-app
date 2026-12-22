@@ -1,29 +1,102 @@
-import type { Card } from './types';
-const strings = ['id', 'prompt', 'context', 'kanji', 'reading', 'romaji', 'register', 'nuance'] as const;
-export function serializeBackup(cards: Card[]): string {
-  return JSON.stringify({ version: 1, cards }, null, 2);
+import type { Attempt, Item, LegacyCard, Schedule } from './types.js';
+import { migrateCards } from './schedule.js';
+
+export interface Collection { items: Item[]; schedules: Schedule[]; attempts: Attempt[] }
+
+export const EMPTY: Collection = { items: [], schedules: [], attempts: [] };
+
+type Check = (v: unknown) => boolean;
+const str: Check = (v) => typeof v === 'string';
+const id: Check = (v) => typeof v === 'string' && v !== '';
+const date: Check = (v) => typeof v === 'string' && Number.isFinite(Date.parse(v));
+const num: Check = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const bool: Check = (v) => typeof v === 'boolean';
+const oneOf = (...options: unknown[]): Check => (v) => options.includes(v);
+const orNull = (check: Check): Check => (v) => v === null || check(v);
+
+const phrase = { id, prompt: str, context: str, kanji: str, reading: str, romaji: str, register: str, nuance: str, created_at: date };
+const direction = oneOf('production', 'recognition');
+const rating = oneOf('again', 'hard', 'good');
+
+const LEGACY = { ...phrase, card_type: direction, due_date: date, interval: num, ease_factor: num, repetitions: num };
+const ITEM = { ...phrase, audience: orNull(oneOf('child', 'friend', 'stranger')), source: oneOf('starter', 'ai'), source_model: orNull(str), verified_by: orNull(str), verified_at: orNull(date), updated_at: date, deleted: bool };
+const SCHEDULE = { id, item_id: id, direction, stability: orNull(num), difficulty: orNull(num), last_review: orNull(date), reviews: num, due_date: date, created_at: date };
+const ATTEMPT = { id, schedule_id: id, item_id: id, at: date, answer: str, grade: orNull((v) => typeof v === 'object'), suggested: orNull(rating), rating, disputed: bool, scheduled: bool, was_new: bool };
+
+/** Returns only the known fields, so credentials or stray properties never get in, or null if any is invalid. */
+function pick<T>(value: unknown, shape: Record<string, Check>): T | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  if (!Object.entries(shape).every(([key, check]) => check(v[key]))) return null;
+  return Object.fromEntries(Object.keys(shape).map((key) => [key, v[key]])) as T;
 }
-export function parseBackup(text: string): Card[] {
-  const data: unknown = JSON.parse(text);
-  if (!data || typeof data !== 'object' || !('version' in data) || data.version !== 1 || !('cards' in data) || !Array.isArray(data.cards)) throw new Error('Choose a version 1 Japanese Flashcards JSON backup.');
-  return data.cards.map((value: unknown) => {
-    if (!value || typeof value !== 'object') throw new Error('Invalid card in backup. Nothing was imported.');
-    const c = value as Record<string, unknown>;
-    if (strings.some(k => typeof c[k] !== 'string') || !c.id || !['production', 'recognition'].includes(String(c.card_type)) ||
-      ['due_date', 'created_at'].some(k => typeof c[k] !== 'string' || !Number.isFinite(Date.parse(c[k] as string))) ||
-      ['repetitions', 'ease_factor', 'interval'].some(k => typeof c[k] !== 'number' || !Number.isFinite(c[k]) || (c[k] as number) < 0) ||
-      !Number.isInteger(c.repetitions) || (c.ease_factor as number) < 1.3) throw new Error('Invalid card in backup. Nothing was imported.');
-    // Whitelist fields: credentials or unrelated properties never enter backups.
-    return Object.fromEntries([...strings, 'card_type', 'due_date', 'created_at', 'repetitions', 'ease_factor', 'interval'].map(k => [k, c[k]])) as unknown as Card;
+
+function all<T>(value: unknown, shape: Record<string, Check>): T[] {
+  if (!Array.isArray(value)) throw new Error('This is not a Japanese Flashcards backup.');
+  return value.map((v) => {
+    const record = pick<T>(v, shape);
+    if (!record) throw new Error('The backup contains an invalid record. Nothing was imported.');
+    return record;
   });
 }
-export function mergeCards(existing: Card[], incoming: Card[]) {
-  const ids = new Set(existing.map(c => c.id));
-  const cards = [...existing];
-  let skipped = 0;
-  for (const card of incoming) {
-    if (ids.has(card.id)) skipped++;
-    else { cards.push(card); ids.add(card.id); }
+
+export function serializeBackup({ items, schedules, attempts }: Collection): string {
+  return JSON.stringify({ version: 2, items, schedules, attempts }, null, 2);
+}
+
+/** Accepts this version's backups and the card-only backups from version 1. */
+export function parseBackup(text: string): Collection {
+  let data: Record<string, unknown> | null;
+  try { data = JSON.parse(text); } catch { throw new Error('This file is not valid JSON.'); }
+  if (data?.version === 1) return { ...migrateCards(all<LegacyCard>(data.cards, LEGACY)), attempts: [] };
+  if (data?.version !== 2) throw new Error('This is not a Japanese Flashcards backup.');
+  return parseCollection(data);
+}
+
+export function parseCollection(data: Record<string, unknown>): Collection {
+  return {
+    items: all<Item>(data.items, ITEM),
+    schedules: all<Schedule>(data.schedules, SCHEDULE),
+    attempts: all<Attempt>(data.attempts, ATTEMPT),
+  };
+}
+
+const iso = (date: string | null) => new Date(date ?? 0).toISOString();
+
+/** Compared as plain text, here and in the database: the greater one is the one to keep. */
+export const VERSION = {
+  items: (i: Item) => iso(i.updated_at),
+  // Reviews first: practising on a new phone before restoring must not outrank a long history.
+  schedules: (s: Schedule) => `${String(s.reviews).padStart(6, '0')} ${iso(s.last_review)}`,
+  attempts: () => '', // never change
+};
+
+/** What to write so that both sides are combined: new records, and newer versions of known ones. */
+export function newerFrom(existing: Collection, incoming: Collection): Collection {
+  const newer = <T extends { id: string }>(have: T[], next: T[], version: (r: T) => string) => {
+    const best = new Map(have.map((r) => [r.id, r]));
+    const known = new Set(have);
+    for (const r of next) {
+      const current = best.get(r.id);
+      if (!current || version(r) > version(current)) best.set(r.id, r);
+    }
+    return [...best.values()].filter((r) => !known.has(r));
+  };
+  return {
+    items: newer(existing.items, incoming.items, VERSION.items),
+    schedules: newer(existing.schedules, incoming.schedules, VERSION.schedules),
+    attempts: newer(existing.attempts, incoming.attempts, VERSION.attempts),
+  };
+}
+
+/** Reads the version 1 deck. Unreadable cards are counted and reported, never silently dropped. */
+export function readLegacy(raw: string): { cards: LegacyCard[]; unreadable: number } {
+  try {
+    const data: unknown = JSON.parse(raw);
+    if (!Array.isArray(data)) return { cards: [], unreadable: 1 };
+    const cards = data.map((v) => pick<LegacyCard>(v, LEGACY)).filter((c) => c !== null);
+    return { cards, unreadable: data.length - cards.length };
+  } catch {
+    return { cards: [], unreadable: 1 };
   }
-  return { cards, imported: cards.length - existing.length, skipped };
 }

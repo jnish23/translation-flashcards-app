@@ -1,94 +1,64 @@
-# Project: Japanese SRS Translator
+# Project: Japanese speaking practice
 
-## What this is
-A personal Japanese learning tool. English input returns three natural Japanese
-options with nuance notes. Japanese attempts receive an interpreted meaning, grammar
-and naturalness feedback, corrections, and a breakdown of one recommended version.
-Both tasks can save results as SRS flashcards. Auto routes kana/kanji to checking;
-for Latin input the same tutor call distinguishes English from Japanese in romaji.
-Explicit Translate and Check Japanese modes override routing. One optional Context /
-what I mean box accepts situation notes, intended English, or both. Audience/register
-notes alone are not an intended meaning. Explanations are in English.
+A personal app for one learner (N4 to N3): practise saying everyday Japanese to a
+toddler, friends and other parents, get it graded, and review it on a schedule.
+The brief is `japanese-app-prompt.md`. Progress, decisions and next steps are in
+`PROGRESS.md`. Read both files before writing code.
 
-## Stack (do not change mid-project)
-- React with localStorage for persistence (single-user, personal use)
-- Translation provider is picked from the user's API key prefix:
-  - DeepSeek (`sk-`), model: deepseek-flash — primary; prepaid credits
-  - Anthropic (`sk-ant-`), model: claude-sonnet-4-6
-  - Google Gemini (anything else), model: gemini-3.1-flash-lite
-- No backend. API key entered by the user in a settings screen, stored in localStorage.
+## Architecture
+- Vite + React + TypeScript, installed as a PWA from Vercel. The Android wrapper in
+  `android/` is paused: it has no route to `/api`.
+- `api/*.ts`: Vercel functions, one line of routing each. Logic is in `server/`.
+  In development a small plugin in `vite.config.ts` runs them inside `npm run dev`.
+- Files shared with the server import each other with a `.js` extension.
+- One LLM provider, Claude (`server/claude.ts`). The model is `CLAUDE_MODEL`, or
+  `DEFAULT_MODEL` when that is unset.
+- Environment variables are listed in `.env.example`. Never use the `VITE_` prefix for a
+  secret: Vite publishes those values.
+- Sign-in: `APP_PASSCODE` (16+ characters) gives a signed, HttpOnly cookie. Every function
+  except login must be wrapped in `guarded`, which checks it before reading the body.
 
-## Card schema (canonical — never deviate without updating this file)
-Card {
-  id: uuid
-  prompt: string        // English source phrase or recommendation's English meaning
-  context: string       // context supplied, or default "parental casual"
-  kanji: string
-  reading: string       // kana, used for furigana render
-  romaji: string
-  register: string
-  nuance: string        // short usage note; detailed feedback is not persisted
-  card_type: "production" | "recognition"
-  interval: number       // days
-  ease_factor: number    // default 2.5
-  repetitions: number
-  due_date: string       // ISO
-  created_at: string     // ISO
-}
+## Data (canonical types: `src/types.ts`)
+Working copy is on the device in IndexedDB (`src/db.ts`), so practice opens offline.
+- `Item`: something to say. English prompt, situation, audience, Japanese, and provenance
+  (`source`, `source_model`, `verified_by`, `verified_at`). Set `updated_at` on every edit.
+  Deleting sets `deleted`; the record stays, so a restore cannot bring it back.
+- `Schedule`: FSRS state for one direction of one item, with a count of `reviews`.
+- `Attempt`: append-only review log, including the grader's suggestion and any dispute.
+  Never edit or delete attempts.
 
-## SM-2 constants (use exactly these — do not invent values)
-- minimum ease factor: 1.3
-- after first correct review: interval = 1 day
-- after second correct review: interval = 6 days
-- subsequent correct reviews: interval = round(previous_interval * ease_factor)
-- rating scale maps to SM-2 quality: Again=0, Good=4
-- quality < 3 resets repetitions to 0 and interval to 1 day (ease factor still updates)
-- ease factor update: EF = EF + (0.1 - (5-q)*(0.08 + (5-q)*0.02)), floored at 1.3
+`src/backup.ts` validates every field on import and drops unknown ones, so a new field must
+be added there too. When two copies of a record differ, `VERSION` in that file decides: the
+latest edit of an item, and the schedule with more reviews behind it.
 
-## Due-date rules (decide once, apply everywhere)
-- A card is due when due_date <= now (local time, user's timezone)
-- A newly created card is due immediately (due_date = created_at)
-- Reviews are processed against local midnight boundaries: a card reviewed at
-  11pm and due "tomorrow" should NOT reappear until the next calendar day
-- The review queue is computed fresh each time the review screen opens
+After each session, and on opening the app, a copy goes to Neon (`server/backup.ts`): one
+append-only table, `records`, with a row per version of each record.
 
-## LLM response formats
+The version 1 deck in `localStorage.flashcards` is read on every open and never written or
+deleted. Reading it again is harmless because of the version rules above.
 
-The English translation call returns this JSON shape:
-{
-  "options": [
-    {
-      "kanji": "食べたいです",
-      "reading": "たべたいです",
-      "romaji": "tabetai desu",
-      "register": "polite",
-      "nuance": "Safe for most contexts with people you don't know well"
-    }
-  ]
-}
-Return 3 options. Return ONLY the JSON, no preamble, no markdown fences.
+## Scheduling (`src/schedule.ts`)
+- FSRS-6, default weights, 90% retention, 180-day maximum. ts-fsrs is pinned to an exact version.
+- Due dates are local midnight. Elapsed time is counted in local calendar days.
+- 25 a day, 5 of them new. Nothing new is added while more reviews are due than fit.
+- Only the first attempt of the day moves the schedule. A failed one repeats once as practice.
+- One direction per item per day, so a card cannot give away its pair.
+- The Practice screen stays mounted while other tabs are open, and starts a new session when
+  the date changes.
 
-Japanese checking uses the separate `JapaneseCheckResponse` in `src/types.ts`:
-- `originalJapanese` transcribes the attempt into Japanese script without correcting it; the UI shows it when different from the input.
-- `interpretation` and `interpretationNote` state the original meaning and any uncertainty.
-- `grammar`, `naturalness`, and `meaningMatch` contain separate verdicts and explanations. An absent or unexplained optional meaning comparison is hidden rather than rejecting otherwise usable feedback.
-- `corrections` distinguishes actual errors, naturalness improvements, and optional style.
-- `recommendation` contains the translation-option fields plus `english` for the card front.
-- `breakdown` contains ordered Japanese chunks, readings, and teaching explanations.
+## Grading (`src/grading.ts`)
+- Any natural answer is accepted. The reference is one example.
+- Issues are `error`, `register` or `style`. The rating is computed from the issues
+  (`ratingFor`), not chosen by the model. Style never lowers it.
+- Bump `GRADER_VERSION` when the prompt or schema changes. Run `npm run eval:grader`
+  after any change to the prompt, schema or model.
 
-Auto requests return a `{ task: "translate" | "check", response: ... }` envelope
-using the chosen task’s response format. Script checking and explicit modes retain
-their existing response formats. Detection does not require an additional API call.
+## Japanese content
+Wrong Japanese is the biggest risk. Everything a model writes starts unverified and is
+labelled so on screen. Only a person marks it as checked.
 
-Preserve already-natural wording when it matches the supplied intent. Use an empty
-corrections array when no change is needed. Both tasks share provider adapters and
-fallback behavior. Prompts and runtime response validation live in `src/learning.ts`.
-Do not store the detailed teaching response in cards or change the persisted card
-schema. No migration is needed for cards created before Japanese checking existed.
-
-## Working rules for Claude Code
-- Read this file before writing any code each session.
-- Do not change the stack, schema, or SM-2 constants without me confirming.
-- Before fixing a bug in SM-2 or due-date logic, explain what is happening first.
-- At the end of each session, summarize the current state of the schema and flag
-  any deviation from this file.
+## Working rules
+- Ask before deploying to production, deleting or migrating data, or adding a paid service.
+- Explain a scheduling bug before fixing it.
+- Checks: `npm test`, `npm run test:ui`, `npm run lint`, `npm run build`.
+- Keep PROGRESS.md current, and this file when the architecture changes.

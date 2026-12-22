@@ -32,3 +32,6 @@ dev-dist
 keystore.properties
 test-results/
 playwright-report/
+
+# Grader runs
+eval-results/

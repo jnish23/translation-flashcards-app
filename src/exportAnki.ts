@@ -1,23 +1,18 @@
+import type { Collection } from './backup.js';
 import { exportFile } from './native';
-import type { Card } from './types';
 
-function sanitizeField(s: string): string {
-  return s.replace(/[\t\r\n]+/g, ' ').trim();
+const clean = (s: string) => s.replace(/[\t\r\n]+/g, ' ').trim();
+
+export function ankiRows({ items, schedules }: Collection): string {
+  const byId = new Map(items.map((i) => [i.id, i]));
+  return schedules.flatMap((s) => {
+    const item = byId.get(s.item_id);
+    if (!item) return [];
+    const english = clean(item.context ? `${item.prompt} (${item.context})` : item.prompt);
+    const japanese = `${clean(item.kanji)} [${clean(item.reading)}]`;
+    const [front, back] = s.direction === 'production' ? [english, japanese] : [clean(item.kanji), `${japanese}<br>${english}`];
+    return [[front, `${back}<br>${clean(item.nuance)}`, `${s.direction} japanese-srs`].join('\t')];
+  }).join('\n');
 }
 
-export async function exportToAnki(cards: Card[]): Promise<void> {
-  const rows = cards.map((card) => {
-    const front = card.context
-      ? sanitizeField(`${card.prompt} (${card.context})`)
-      : sanitizeField(card.prompt);
-
-    const back = `${sanitizeField(card.kanji)} [${sanitizeField(card.reading)}]<br>${sanitizeField(card.nuance)}`;
-
-    const tags = `${card.card_type} japanese-srs`;
-
-    return [front, back, tags].join('\t');
-  });
-
-  const tsv = rows.join('\n');
-  await exportFile('japanese-srs-export.txt', tsv, 'text/plain;charset=utf-8');
-}
+export const exportToAnki = (data: Collection) => exportFile('japanese-srs-export.txt', ankiRows(data), 'text/plain;charset=utf-8');

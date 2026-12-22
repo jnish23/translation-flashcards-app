@@ -13,19 +13,21 @@
     "android:open": "npm run android:sync && cap open android",
     "android:debug": "npm run android:sync && cd android && ./gradlew assembleDebug",
     "test": "node --import tsx --test tests/learning.test.mjs tests/*.test.ts",
-    "test:ui": "playwright test"
+    "test:ui": "playwright test",
+    "eval:grader": "tsx --env-file-if-exists=.env.local scripts/eval-grader.ts"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.107.0",
+    "@anthropic-ai/sdk": "^1.24.0",
     "@capacitor/android": "^8.6.0",
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.6.0",
     "@capacitor/filesystem": "^8.1.5",
     "@capacitor/share": "^8.0.3",
-    "@google/generative-ai": "^0.24.1",
+    "@neondatabase/serverless": "^1.2.2",
     "lucide-react": "^1.65.0",
     "react": "^19.2.7",
-    "react-dom": "^19.2.7"
+    "react-dom": "^19.2.7",
+    "ts-fsrs": "6.0.1"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.0",

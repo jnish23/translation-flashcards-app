@@ -1,0 +1,109 @@
+import { FSRS6Model, FSRS6_DEFAULT_WEIGHTS } from 'ts-fsrs/models/fsrs-6';
+import type { Attempt, Item, LegacyCard, Rating, Schedule } from './types.js';
+
+export const DAILY_CAP = 25;
+export const NEW_PER_DAY = 5;
+const RETENTION = 0.9;
+const MAX_INTERVAL = 180; // days; ts-fsrs applies no upper limit itself
+const RATING = { again: 1, hard: 2, good: 3 } as const;
+
+const model = FSRS6Model.create({
+  config: { weights: [...FSRS6_DEFAULT_WEIGHTS], enableShortTerm: false, numRelearningSteps: 0 },
+});
+
+function midnight(date: Date, addDays = 0): Date {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + addDays);
+  return d;
+}
+
+// Whole local calendar days. Rounding absorbs the 23 and 25 hour days at clock changes.
+function daysBetween(from: string, to: Date): number {
+  return Math.max(0, Math.round((midnight(to).getTime() - midnight(new Date(from)).getTime()) / 86_400_000));
+}
+
+export function applyRating(s: Schedule, rating: Rating, now = new Date()): Schedule {
+  const memoryState = s.stability !== null && s.difficulty !== null
+    ? { stability: s.stability, difficulty: s.difficulty } : null;
+  const next = model.step({
+    memoryState,
+    rating: RATING[rating],
+    elapsedDays: s.last_review ? daysBetween(s.last_review, now) : 0,
+  });
+  const interval = rating === 'again' ? 1 : Math.min(MAX_INTERVAL, Math.max(1, model.nextInterval(next, RETENTION)));
+  return {
+    ...s,
+    stability: next.stability,
+    difficulty: next.difficulty,
+    last_review: now.toISOString(),
+    reviews: s.reviews + 1,
+    // Local midnight, so an 11 pm review due "tomorrow" waits for the next calendar day.
+    due_date: midnight(now, interval).toISOString(),
+  };
+}
+
+/** Only the first attempt of the day moves the schedule, in either direction. */
+export function attemptedToday(attempts: Attempt[], now = new Date()): Set<string> {
+  const today = midnight(now).getTime();
+  return new Set(attempts.filter((a) => a.scheduled && new Date(a.at).getTime() >= today).map((a) => a.item_id));
+}
+
+/**
+ * Today's queue: due reviews up to the daily cap, then a few new ones.
+ * While more reviews are due than fit, nothing new is added, so a missed week drains by itself.
+ */
+export function buildQueue(items: Item[], schedules: Schedule[], attempts: Attempt[], now = new Date(), extra = 0): Schedule[] {
+  const today = midnight(now).getTime();
+  const done = attempts.filter((a) => a.scheduled && new Date(a.at).getTime() >= today);
+  const seen = attemptedToday(attempts, now); // one direction would give away the other
+  const source = new Map(items.map((i) => [i.id, i.source]));
+  const open = schedules.filter((s) => source.has(s.item_id) && !seen.has(s.item_id) && new Date(s.due_date) <= now);
+  const oncePerItem = (s: Schedule) => !seen.has(s.item_id) && !!seen.add(s.item_id);
+
+  const room = Math.max(0, DAILY_CAP + extra - done.length);
+  const due = open
+    .filter((s) => s.last_review)
+    .sort((a, b) => a.due_date.localeCompare(b.due_date))
+    .filter(oncePerItem);
+  if (due.length > room) return due.slice(0, room);
+
+  const newLeft = Math.max(0, NEW_PER_DAY + extra - done.filter((a) => a.was_new).length);
+  const fresh = open
+    .filter((s) => !s.last_review)
+    // Phrases you saved yourself come before the starter set.
+    .sort((a, b) => Number(source.get(a.item_id) === 'starter') - Number(source.get(b.item_id) === 'starter')
+      || a.created_at.localeCompare(b.created_at))
+    .filter(oncePerItem);
+  return [...due, ...fresh.slice(0, Math.min(newLeft, room - due.length))];
+}
+
+/** Version 1 cards become one item per phrase plus one schedule per card. IDs and due dates are kept. */
+export function migrateCards(cards: LegacyCard[]): { items: Item[]; schedules: Schedule[] } {
+  const items = new Map<string, Item>();
+  const schedules: Schedule[] = [];
+  for (const c of cards) {
+    const key = JSON.stringify([c.prompt, c.context, c.kanji]);
+    let item = items.get(key);
+    if (!item) {
+      const { id, prompt, context, kanji, reading, romaji, register, nuance, created_at } = c;
+      item = { id, prompt, context, kanji, reading, romaji, register, nuance, created_at, audience: null, source: 'ai', source_model: null, verified_by: null, verified_at: null, updated_at: created_at, deleted: false };
+      items.set(key, item);
+    }
+    const reviewed = c.interval > 0;
+    schedules.push({
+      id: c.id, item_id: item.id, direction: c.card_type, created_at: c.created_at, due_date: c.due_date,
+      // SM-2 ease only ever fell, so it says "failed at least once" and no more.
+      // 5 is mid-scale; 6.4 is FSRS-6's own difficulty after a first Again.
+      stability: reviewed ? c.interval : null,
+      difficulty: reviewed ? (c.ease_factor < 2.5 ? 6.4 : 5) : null,
+      last_review: reviewed ? midnight(new Date(c.due_date), -c.interval).toISOString() : null,
+      reviews: reviewed ? 1 : 0, // so any review in this version counts for more
+    });
+  }
+  return { items: [...items.values()], schedules };
+}
+
+export function newSchedule(item_id: string, direction: Schedule['direction'], now: string): Schedule {
+  return { id: crypto.randomUUID(), item_id, direction, stability: null, difficulty: null, last_review: null, reviews: 0, due_date: now, created_at: now };
+}

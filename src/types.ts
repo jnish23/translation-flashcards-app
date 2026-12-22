@@ -35,16 +35,85 @@ export type LearningResult =
   | { task: 'translate'; response: TranslationResponse }
   | { task: 'check'; response: JapaneseCheckResponse };
 
-export interface Card {
+export type Audience = 'child' | 'friend' | 'stranger';
+export type Direction = 'production' | 'recognition';
+export type Rating = 'again' | 'hard' | 'good';
+
+/** One thing to be able to say. Content and provenance only, no scheduling. */
+export interface Item extends TranslationOption {
   id: string;
-  card_type: 'production' | 'recognition';
   prompt: string;
   context: string;
-  kanji: string;
-  reading: string;
-  romaji: string;
-  register: string;
-  nuance: string;
+  audience: Audience | null; // null = saved before audiences existed
+  source: 'starter' | 'ai';
+  source_model: string | null;
+  verified_by: string | null; // null = no person has checked the Japanese
+  verified_at: string | null;
+  created_at: string;
+  updated_at: string; // the newest version wins when two devices or a backup disagree
+  deleted: boolean; // kept as a marker, so a restore cannot bring it back
+}
+
+/** FSRS state for one direction of one item. */
+export interface Schedule {
+  id: string;
+  item_id: string;
+  direction: Direction;
+  stability: number | null; // null until the first review
+  difficulty: number | null;
+  last_review: string | null;
+  reviews: number; // when two devices disagree, the one with more reviews behind it wins
+  due_date: string;
+  created_at: string;
+}
+
+export interface GradeIssue {
+  original: string;
+  replacement: string;
+  explanation: string;
+  kind: 'error' | 'register' | 'style';
+  severity: 'minor' | 'major';
+}
+
+export interface Grade {
+  meaning: string;
+  conveys_intent: boolean;
+  issues: GradeIssue[];
+  improved: { kanji: string; reading: string; romaji: string };
+  feedback: string;
+  model: string;
+  prompt_version: string;
+}
+
+/** Append-only review log. Never edited, so grades and disputes can be audited. */
+export interface Attempt {
+  id: string;
+  schedule_id: string;
+  item_id: string;
+  at: string;
+  answer: string;
+  grade: Grade | null; // null = self-graded
+  suggested: Rating | null; // what the grader said, kept when disputed
+  rating: Rating;
+  disputed: boolean;
+  scheduled: boolean; // false = same-day repeat, practice only
+  was_new: boolean;
+}
+
+export interface GradeRequest {
+  prompt: string;
+  context: string;
+  audience: Audience | null;
+  reference: string;
+  answer: string;
+}
+
+/** The version 1 record, still read from localStorage and old backups. */
+export interface LegacyCard extends TranslationOption {
+  id: string;
+  card_type: Direction;
+  prompt: string;
+  context: string;
   repetitions: number;
   ease_factor: number;
   interval: number;

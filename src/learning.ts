@@ -1,6 +1,6 @@
-import type { InputMode, LearningRequest, LearningResult, JapaneseCheckResponse, TranslationOption } from './types';
+import type { InputMode, LearningRequest, LearningResult, JapaneseCheckResponse, TranslationOption } from './types.js';
 
-export const DEFAULT_CONTEXT = 'parental casual';
+const DEFAULT_CONTEXT = 'parental casual';
 
 export function resolveTask(mode: InputMode, phrase: string): InputMode {
   if (mode !== 'auto') return mode;
@@ -16,7 +16,7 @@ const OPTION_SCHEMA = `{
 }`;
 
 const TRANSLATE_PROMPT = `You are a Japanese language tutor. Translate the user's phrase into natural Japanese for the supplied context.
-Return exactly 3 translation options, meaningfully varied in register or nuance, not near-duplicates.
+Return exactly 3 translation options, meaningfully varied in wording or nuance, not near-duplicates. All three must suit the listener in the context: do not offer polite forms for family or friends, or plain forms for a stranger.
 Return ONLY a raw JSON object, no markdown or commentary, with this schema:
 {"options": [${OPTION_SCHEMA}]}
 The options array must contain exactly three complete objects. Use hiragana readings except where katakana is appropriate.`;
@@ -54,12 +54,11 @@ JAPANESE CHECK INSTRUCTIONS:
 ${CHECK_PROMPT}
 For Auto, always use the outer task/response envelope above, even though the task instructions show the inner response schema.`;
 
-export function buildLearningPrompt(request: LearningRequest): { system: string; user: string; maxTokens: number } {
+export function buildLearningPrompt(request: LearningRequest): { system: string; user: string } {
   return {
     system: request.task === 'auto' ? AUTO_PROMPT : request.task === 'check' ? CHECK_PROMPT : TRANSLATE_PROMPT,
     // JSON keeps the learner's text distinct from the tutor's instructions.
     user: JSON.stringify({ phrase: request.phrase, context: request.context.trim() || DEFAULT_CONTEXT }),
-    maxTokens: request.task === 'translate' ? 1024 : 4096,
   };
 }
 

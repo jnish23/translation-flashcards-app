@@ -2,15 +2,6 @@ import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import type { MouseEvent } from 'react';
-
-export function openExternal(event: MouseEvent<HTMLAnchorElement>) {
-  if (Capacitor.isNativePlatform()) {
-    event.preventDefault();
-    // A new window is delegated to Android's external browser by Capacitor.
-    window.open(event.currentTarget.href, '_system');
-  }
-}
 
 export function installAndroidBack(view: () => string, goHome: () => void) {
   if (Capacitor.getPlatform() !== 'android') return;
@@ -18,7 +9,7 @@ export function installAndroidBack(view: () => string, goHome: () => void) {
   const listener = App.addListener('backButton', () => {
     const dialog = document.querySelector<HTMLDialogElement>('dialog[open]');
     if (dialog) dialog.close();
-    else if (view() !== 'translate') goHome();
+    else if (view() !== 'practice') goHome();
     else void App.minimizeApp();
   });
   void listener.then(handle => { if (disposed) void handle.remove(); });

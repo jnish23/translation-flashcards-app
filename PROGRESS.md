@@ -1,0 +1,54 @@
+# Progress
+
+Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
+
+## Milestones
+1. **Typed practice you can trust**: built on branch `milestone-1-typed-practice`, not deployed.
+2. Speaking: record, correct the transcript, then grade. Includes a test of about 30 recordings to see whether transcription silently fixes learner mistakes.
+3. "I couldn't say it": capture, approve the Japanese, then make a card. Export unverified sentences for family to check.
+4. Grammar and register drills.
+5. Role-play, reviewed afterwards.
+6. Kanji and vocabulary (KanjiVG, KANJIDIC2, JMdict, with a credits page).
+
+## Decisions
+- 2026-12-22: Partial rebuild approved. Kept React, Vite, the PWA and Vercel. Replaced storage, scheduling and the browser-held API keys.
+- 2026-12-22: Claude is the only provider for milestone 1. Transcription in milestone 2 needs a separate speech service.
+- The app needs an API key. A Claude subscription login cannot be used by an app.
+- Default model is Haiku, for cost. Set `CLAUDE_MODEL` to switch.
+- The Android wrapper is paused, because it cannot reach `/api`.
+
+## Grader comparison (2026-12-22)
+53 answers with expected grades, `tests/grader/cases.json`, prompt g1 unless noted. Run through Claude Code
+subagents in batches, **not** through the app's API path, so treat the numbers as a guide.
+
+| Model | Effort | Match | Too strict | Too lenient |
+| --- | --- | --- | --- | --- |
+| Haiku 5.5 | low | 49 | 3 | 1 |
+| Haiku 5.5 | low, prompt g2 | 49 | 2 | 2 |
+| Haiku 5.5 | medium | 48 | 1 | 4 |
+| Haiku 5.5 | high | 50 | 1 | 2 |
+| Sonnet 5.6 | low | 53 | 0 | 0 |
+
+Prompt g2 (current) tells the grader to judge the sound, not the spelling. g1 marked 暑い for
+熱い as a mistake. What Haiku still misses is borderline wording; it caught every clearly wrong answer.
+One run each. The expected grades were written by a model and have not been checked by a person.
+
+## Not verified yet
+- A real Claude API call through the app, and `npm run eval:grader`.
+- A Vercel deployment, including how it bundles the shared code.
+- Neon: the SQL has only run against a stand-in. After the first deployment, back up, then restore in a private window.
+- A real phone.
+- All 40 starter sentences: reviewed by models only.
+
+## Before the first deployment
+- Export a card backup from the current app. Opening the new version copies the old cards into the new store; the originals stay in place.
+- Set `ANTHROPIC_API_KEY`, `APP_PASSCODE` and `DATABASE_URL` in Vercel.
+- API keys saved in the browser by the old version are still there, unused. Remove them once the server route works.
+
+## Known limits
+- If a card is practised on two devices before they sync, only the schedule with more reviews is kept. All attempts are kept.
+- `npm audit` lists 9 advisories in development tools (the Capacitor and Xcode chain). None ship in the app.
+
+## Next
+- Finish the setup above, deploy, run `npm run eval:grader`, and try a session on the phone.
+- Then milestone 2.

@@ -7,23 +7,22 @@ export function OptionCard({
   english,
 }: {
   option: TranslationOption;
-  onSave: (option: TranslationOption, addRecognition: boolean) => void;
+  onSave: (option: TranslationOption, addRecognition: boolean) => Promise<string>;
   english?: string;
 }) {
   const [addRecognition, setAddRecognition] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
 
-  function handleSave() {
-    onSave(option, addRecognition);
-    setFlash(addRecognition ? 'Saved 2 cards!' : 'Saved!');
-    setTimeout(() => setFlash(null), 1800);
+  async function handleSave() {
+    setFlash('Saving…');
+    setFlash(await onSave(option, addRecognition) || null);
   }
 
   return (
     <div className="option-card">
       <div className="option-card__japanese">
-        <span className="option-card__kanji">{option.kanji}</span>
-        <span className="option-card__reading">{option.reading}</span>
+        <span className="option-card__kanji" lang="ja">{option.kanji}</span>
+        <span className="option-card__reading" lang="ja">{option.reading}</span>
       </div>
       <div className="option-card__romaji">{option.romaji}</div>
       {english && <p className="option-card__english">{english}</p>}
@@ -65,7 +64,7 @@ const CORRECTION_LABELS = {
 export function JapaneseFeedback({ response, originalPhrase, onSave }: {
   response: JapaneseCheckResponse;
   originalPhrase: string;
-  onSave: (option: TranslationOption, addRecognition: boolean) => void;
+  onSave: (option: TranslationOption, addRecognition: boolean) => Promise<string>;
 }) {
   return (
     <div className="japanese-feedback">

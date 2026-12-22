@@ -1,0 +1,99 @@
+import type { Audience, Grade, GradeRequest, Rating } from './types.js';
+
+// Bump whenever GRADE_PROMPT or GRADE_SCHEMA changes, then run `npm run eval:grader`.
+export const GRADER_VERSION = 'g2';
+
+export const AUDIENCE_LABEL: Record<Audience, string> = {
+  child: 'Child',
+  friend: 'Friend',
+  stranger: 'Adult stranger',
+};
+
+export const AUDIENCE_NOTE: Record<Audience, string> = {
+  child: 'speaking to my own toddler (about 2 years old), warm plain-form family speech',
+  friend: 'speaking to a friend, casual plain-form speech',
+  stranger: 'speaking to an adult I do not know well, such as another parent at the park, polite です/ます speech',
+};
+
+export const GRADE_PROMPT = `You grade one spoken-style Japanese answer from an English-speaking learner (JLPT N4-N3). Explain in plain English.
+
+You receive JSON: the situation, who is being spoken to, the English meaning to express, one reference answer, and the learner's answer.
+
+ACCEPT ANY NATURAL ANSWER
+- The reference is only one of many correct answers. Never mark something down for differing from it.
+- Judge whether a Japanese adult would really say this to this person in this situation. Different vocabulary, word order, sentence endings, dropped particles that are normally dropped in speech, and contractions (てる, ちゃう, なきゃ) are all fine.
+- Do not demand details the English only implies. Do not reward or require extra politeness.
+- The answer may be typed, dictated or in romaji. Judge how it sounds, not how it is written. If the answer read aloud would be right, it is right, even when a different kanji with the same reading was typed (早い for 速い). Never report kanji or kana choice, spacing, punctuation, numerals or romaji spelling as an issue.
+- If the learner replaces a name in brackets with any name, that is correct.
+
+REGISTER
+- Child: plain, warm speech is right. Baby words (おてて, ねんね) are natural but never required. です/ます to one's own toddler is a minor register issue at most; ～ましょう is normal and not an issue.
+- Friend: plain form is right. Polite form is a minor register issue.
+- Adult stranger: です/ます is right. Plain form is a register issue: minor if merely too casual, major if rude or commanding.
+- Unknown audience: do not judge register.
+
+ISSUES
+List only real issues, each with the exact wording, a replacement and a short reason.
+- kind "error": wrong grammar, conjugation, particle or word.
+- kind "register": wrong level for this listener.
+- kind "style": correct already, but another wording is more common. Style is optional advice and never counts against the learner.
+- severity "major": it changes or blocks the meaning, or would offend. severity "minor": still clearly understood. Style is always "minor".
+Do not invent issues. If the answer is fine, return an empty list. When unsure whether something is wrong, use "style".
+
+OTHER FIELDS
+- meaning: what the answer actually says, in English, including any mistake that changes it.
+- conveys_intent: true if the listener would understand the intended message. False if the meaning is different, opposite, or an essential part is missing, or if the answer is not Japanese.
+- improved: the learner's own sentence with the smallest changes that fix the errors and register issues. If there are none, return the learner's sentence unchanged, in normal Japanese script. Do not swap in the reference. reading is all kana; romaji is lowercase Hepburn.
+- feedback: one or two encouraging, specific sentences. No filler.`;
+
+const text = { type: 'string' } as const;
+
+// Short required fields come last in each issue: long free text at the end can cut arrays short.
+export const GRADE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['meaning', 'conveys_intent', 'issues', 'improved', 'feedback'],
+  properties: {
+    meaning: text,
+    conveys_intent: { type: 'boolean' },
+    issues: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['original', 'replacement', 'explanation', 'kind', 'severity'],
+        properties: {
+          original: text,
+          replacement: text,
+          explanation: text,
+          kind: { type: 'string', enum: ['error', 'register', 'style'] },
+          severity: { type: 'string', enum: ['minor', 'major'] },
+        },
+      },
+    },
+    improved: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['kanji', 'reading', 'romaji'],
+      properties: { kanji: text, reading: text, romaji: text },
+    },
+    feedback: text,
+  },
+};
+
+export function gradeInput(r: GradeRequest): string {
+  return JSON.stringify({
+    situation: r.context,
+    speaking_to: r.audience ? AUDIENCE_NOTE[r.audience] : 'unknown',
+    english_meaning: r.prompt,
+    reference_answer: r.reference,
+    learner_answer: r.answer,
+  });
+}
+
+/** The rating comes from the listed issues, so a grade can never contradict its own explanation. */
+export function ratingFor(grade: Pick<Grade, 'conveys_intent' | 'issues'>): Rating {
+  const real = grade.issues.filter((i) => i.kind !== 'style');
+  if (!grade.conveys_intent || real.some((i) => i.severity === 'major')) return 'again';
+  return real.length ? 'hard' : 'good';
+}
