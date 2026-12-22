@@ -11,10 +11,16 @@ const card = { id: 'one', card_type: 'production', prompt: 'Hello', context: 'fr
 const v1 = (...cards: unknown[]) => JSON.stringify({ version: 1, cards });
 const full: Collection = {
   ...parseBackup(v1(card, { ...card, id: 'two', card_type: 'recognition' })),
-  attempts: [{ id: 'a1', schedule_id: 'one', item_id: 'one', at: '2026-12-01T00:00:00.000Z', answer: 'こんにちは', grade: null, suggested: null, rating: 'good', disputed: false, scheduled: true, was_new: false }],
+  attempts: [{ id: 'a1', schedule_id: 'one', item_id: 'one', at: '2026-12-01T00:00:00.000Z', answer: 'こんにちは', heard: null, grade: null, suggested: null, rating: 'good', disputed: false, scheduled: true, was_new: false }],
 };
 
 test('a backup restores every phrase, schedule and attempt', () => assert.deepEqual(parseBackup(serializeBackup(full)), full));
+
+test('attempts saved before speaking existed are still accepted', () => {
+  const old = JSON.parse(serializeBackup(full));
+  delete old.attempts[0].heard;
+  assert.deepEqual(parseBackup(JSON.stringify(old)), full);
+});
 
 test('damaged or foreign files are refused before anything is imported', () => {
   const broken = { ...full, schedules: [{ ...full.schedules[0], due_date: 'soon' }] };

@@ -3,6 +3,7 @@ import { ApiError, backUpOnline, checkSession, fetchBackup, lastBackup, login, r
 import { type Collection, newerFrom, parseBackup, serializeBackup } from './backup';
 import { load } from './db';
 import { exportFile } from './native';
+import { SpeechTest } from './SpeechTest';
 
 interface Props {
   data: Collection;
@@ -97,5 +98,5 @@ function Backups({ data, commit, onRestored }: Props) {
 }
 
 export function Settings(props: Props) {
-  return <div className="settings-view"><Passcode /><Backups {...props} /></div>;
+  return <div className="settings-view"><Passcode /><SpeechTest /><Backups {...props} /></div>;
 }

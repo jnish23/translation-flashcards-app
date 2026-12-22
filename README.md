@@ -11,13 +11,14 @@ I wanted a tool where the context is part of the question, and where the answer 
 ## What it does
 
 - **Practice.** A daily session of up to 25 prompts, 5 of them new. You answer in your own words and any natural answer is accepted. Romaji turns into hiragana as you type.
+- **Speaking.** Record your answer, check what was heard, then have it graded. Play yourself back and hear the example. Recordings are not saved.
 - **Grading that separates mistakes from taste.** Real mistakes, the wrong tone for the listener, and optional style tips are shown separately. Style never lowers the grade, and you can overrule any grade.
 - **Translate and check.** Three natural options for an English phrase, or feedback on Japanese you wrote, for the listener you choose. Save the good ones.
 - **Honest labels.** Japanese written by a model says "Unverified" until you record who checked it.
 - **Scheduling.** FSRS-6. A missed week does not pile up: sessions stay capped and new phrases wait.
 - **Safe data.** Phrases and history live on the device and work offline. A copy goes to your own database after each session, and you can export or import a file.
 
-**Stack:** TypeScript, React 19, Vite, vite-plugin-pwa, ts-fsrs, IndexedDB, Vercel Functions, Claude API, Neon Postgres, Oxlint, Playwright.
+**Stack:** TypeScript, React 19, Vite, vite-plugin-pwa, ts-fsrs, IndexedDB, Vercel Functions, Claude API, Gemini speech to text, Neon Postgres, Oxlint, Playwright.
 
 ## Run it locally
 
@@ -33,7 +34,7 @@ Stop and start `npm run dev` after editing `.env.local`. Without any settings th
 
 ## Put it online
 
-In Vercel, under Settings, Environment Variables, add the names in [`.env.example`](.env.example) for Production, then deploy. Open the app, go to Settings, and sign in with your passcode.
+In Vercel, under Settings, Environment Variables, add the names in [`.env.example`](.env.example) for Production and Preview, then deploy. Open the app, go to Settings, and sign in with your passcode.
 
 ## Checks
 

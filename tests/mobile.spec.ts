@@ -196,6 +196,8 @@ test('real sign-in: wrong passcode refused, right one remembered, missing keys e
   await page.getByLabel('Your answer').fill('あつい');
   await page.getByRole('button', { name: 'Check my answer' }).click();
   await expect(page.getByRole('alert')).toContainText('no ANTHROPIC_API_KEY');
+  await speak(page, 'Speak your answer');
+  await expect(page.getByRole('alert')).toContainText('no GEMINI_API_KEY');
 });
 
 test('switching tabs keeps the session; deleting the graded phrase does not rate another card', async ({ page }) => {
@@ -371,4 +373,115 @@ test('romaji turns into hiragana while typing, without disturbing the cursor or 
   await page.getByRole('button', { name: 'Check my answer' }).click();
   await expect(page.getByText('You: ごはん')).toBeVisible();
   expect(asked[0].answer).toBe('ごはん');
+});
+
+/** Lets a test check that the microphone is really released. */
+const watchMicrophone = (page: Page) => page.addInitScript(() => {
+  const media = navigator.mediaDevices;
+  const original = media.getUserMedia.bind(media);
+  const w = window as unknown as { tracks: MediaStreamTrack[] };
+  w.tracks = [];
+  media.getUserMedia = async (c) => { const stream = await original(c); w.tracks.push(...stream.getTracks()); return stream; };
+});
+const openMics = (page: Page) => page.evaluate(() => (window as unknown as { tracks: MediaStreamTrack[] }).tracks.filter((t) => t.readyState === 'live').length);
+async function speak(page: Page, start: string | RegExp) {
+  await page.getByRole('button', { name: start, exact: true }).click();
+  await expect(page.getByRole('button', { name: /Listening/ })).toBeVisible();
+  await page.waitForTimeout(700);
+  await page.getByRole('button', { name: /Listening/ }).click();
+}
+
+test('speak, correct the transcript, then get graded and play it back', async ({ page }) => {
+  await watchMicrophone(page);
+  const sent: Record<string, string>[] = [];
+  await page.route('**/api/transcribe', (route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { text: '熱いから、ふうふして。' } }); });
+  const asked: Record<string, string>[] = [];
+  await page.route('**/api/grade', (route) => { asked.push(route.request().postDataJSON()); return route.fulfill({ json: grade() }); });
+  await page.goto('/');
+  await speak(page, 'Speak your answer');
+  const box = page.getByLabel('Is this what you said?');
+  await expect(box).toHaveValue('熱いから、ふうふして。');
+  expect(asked).toHaveLength(0); // nothing is graded before the transcript is seen
+  expect(sent[0].type).toMatch(/^audio\/(webm|mp4)/);
+  expect(sent[0].audio.length).toBeGreaterThan(500);
+  expect(Object.keys(sent[0]).sort()).toEqual(['audio', 'type']);
+  expect(await openMics(page)).toBe(0);
+  const seconds = () => page.getByLabel('Your recording').evaluate((a: HTMLAudioElement) => a.play().then(() => a.readyState));
+  expect(await seconds()).toBeGreaterThan(1);
+  await page.screenshot({ path: 'screenshots/speaking.png', fullPage: true });
+  await box.fill('熱いから、ふうふうして。');
+  await page.getByRole('button', { name: 'Check my answer' }).click();
+  await expect(page.getByRole('heading', { name: 'Natural and correct' })).toBeVisible();
+  expect(asked[0].answer).toBe('熱いから、ふうふうして。');
+  await expect(page.getByLabel('Your recording')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hear it' })).toBeVisible();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByLabel('Your recording')).toHaveCount(0);
+  expect(await stored(page, 'attempts')).toMatchObject([{ heard: '熱いから、ふうふして。', answer: '熱いから、ふうふうして。' }]);
+});
+
+test('a failed transcription keeps the recording, and typing still works', async ({ page }) => {
+  let fail = true;
+  await page.route('**/api/transcribe', (route) => (fail ? route.fulfill({ status: 502, json: { error: 'No answer.' } }) : route.fulfill({ json: { text: 'あつい' } })));
+  await page.goto('/');
+  await speak(page, 'Speak your answer');
+  await expect(page.getByRole('alert')).toContainText('No answer.');
+  await expect(page.getByLabel('Your recording')).toBeVisible();
+  await page.getByLabel('Your answer').fill('ふうふう');
+  await expect(page.getByRole('button', { name: 'Check my answer' })).toBeEnabled();
+  fail = false;
+  await page.getByRole('button', { name: 'Try the same recording' }).click();
+  await expect(page.getByLabel('Is this what you said?')).toHaveValue('あつい');
+});
+
+test('a blocked microphone is explained, and leaving mid-recording turns it off', async ({ page }) => {
+  await watchMicrophone(page);
+  await page.goto('/');
+  await tab(page, 'Settings');
+  await page.getByRole('button', { name: 'Start the test' }).click();
+  await page.getByRole('button', { name: 'Record' }).click();
+  await expect(page.getByRole('button', { name: /Listening/ })).toBeVisible();
+  expect(await openMics(page)).toBe(1);
+  await tab(page, 'Phrases');
+  await expect.poll(() => openMics(page)).toBe(0);
+  await tab(page, 'Practice');
+  await page.evaluate(() => { navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('no', 'NotAllowedError')); });
+  await page.getByRole('button', { name: 'Speak your answer' }).click();
+  await expect(page.getByRole('alert')).toContainText('microphone is blocked');
+  await expect(page.getByRole('button', { name: 'Speak your answer' })).toBeEnabled();
+});
+
+test('speech test: records, resumes after a reload, and reports what was corrected', async ({ page }) => {
+  let text = '公園で遊びました。';
+  await page.route('**/api/transcribe', (route) => route.fulfill({ json: { text } }));
+  await page.goto('/');
+  await tab(page, 'Settings');
+  await page.getByRole('button', { name: 'Start the test' }).click();
+  await expect(page.getByText('1 of 60')).toBeVisible();
+  await speak(page, 'Record');
+  await expect(page.getByText('2 of 60 · the mistake is deliberate')).toBeVisible();
+  text = '電車に乗ります。'; // quietly fixed: 電車を was read
+  await speak(page, 'Record');
+  await expect(page.getByText('3 of 60')).toBeVisible();
+  await page.screenshot({ path: 'screenshots/speech-test.png', fullPage: true });
+  expect(await page.evaluate(async () => (await (await caches.open('speech-test')).keys()).length)).toBe(2);
+  await page.reload();
+  await tab(page, 'Settings');
+  await expect(page.getByRole('button', { name: 'Carry on (2 of 60)' })).toBeVisible();
+
+  // Fill in the rest: one more needs a person to decide.
+  await page.evaluate(() => {
+    const results = JSON.parse(localStorage.getItem('speechTest')!);
+    for (let pair = 0; pair < 30; pair++) for (const kind of ['o', 'x']) results[`${pair}${kind}`] ??= { transcript: 't', heard: kind === 'o' ? 'right' : 'wrong' };
+    results['5x'] = { transcript: '日本すんでいます', heard: 'unclear' };
+    localStorage.setItem('speechTest', JSON.stringify(results));
+  });
+  await page.reload();
+  await tab(page, 'Settings');
+  await page.getByRole('button', { name: 'See the result' }).click();
+  await expect(page.getByText('28 of 29 mistakes came through')).toBeVisible();
+  await page.getByRole('button', { name: 'Correct Japanese' }).click();
+  await expect(page.getByText('28 of 30 mistakes came through')).toBeVisible();
+  await expect(page.getByText('2 were quietly corrected.')).toBeVisible();
+  await expect(page.getByText('good enough to grade from speech')).toBeVisible();
 });

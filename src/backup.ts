@@ -21,14 +21,14 @@ const rating = oneOf('again', 'hard', 'good');
 const LEGACY = { ...phrase, card_type: direction, due_date: date, interval: num, ease_factor: num, repetitions: num };
 const ITEM = { ...phrase, audience: orNull(oneOf('child', 'friend', 'stranger')), source: oneOf('starter', 'ai'), source_model: orNull(str), verified_by: orNull(str), verified_at: orNull(date), updated_at: date, deleted: bool };
 const SCHEDULE = { id, item_id: id, direction, stability: orNull(num), difficulty: orNull(num), last_review: orNull(date), reviews: num, due_date: date, created_at: date };
-const ATTEMPT = { id, schedule_id: id, item_id: id, at: date, answer: str, grade: orNull((v) => typeof v === 'object'), suggested: orNull(rating), rating, disputed: bool, scheduled: bool, was_new: bool };
+const ATTEMPT = { id, schedule_id: id, item_id: id, at: date, answer: str, heard: orNull(str), grade: orNull((v) => typeof v === 'object'), suggested: orNull(rating), rating, disputed: bool, scheduled: bool, was_new: bool };
 
 /** Returns only the known fields, so credentials or stray properties never get in, or null if any is invalid. */
 function pick<T>(value: unknown, shape: Record<string, Check>): T | null {
   if (!value || typeof value !== 'object') return null;
-  const v = value as Record<string, unknown>;
-  if (!Object.entries(shape).every(([key, check]) => check(v[key]))) return null;
-  return Object.fromEntries(Object.keys(shape).map((key) => [key, v[key]])) as T;
+  // A missing field reads as null, so records from before a nullable field existed stay valid.
+  const v = Object.fromEntries(Object.keys(shape).map((key) => [key, (value as Record<string, unknown>)[key] ?? null]));
+  return Object.entries(shape).every(([key, check]) => check(v[key])) ? v as T : null;
 }
 
 function all<T>(value: unknown, shape: Record<string, Check>): T[] {

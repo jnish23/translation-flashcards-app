@@ -1,9 +1,12 @@
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
-import { gradeAnswer } from './api';
+import { Volume2 } from 'lucide-react';
+import { gradeAnswer, transcribe } from './api';
 import type { Collection } from './backup';
 import { AUDIENCE_LABEL, ratingFor } from './grading';
+import { Playback, RecordButton } from './Recorder';
 import { romajiToKana } from './romaji';
 import { applyRating, attemptedToday, buildQueue } from './schedule';
+import { canRecord, say } from './speech';
 import type { Attempt, Grade, Item, Rating } from './types';
 
 const VERDICT: Record<Rating, string> = {
@@ -29,6 +32,7 @@ function Reference({ item, label }: { item: Item; label: string }) {
       <p className="review-card__label">{label} <VerifiedBadge item={item} /></p>
       <p className="reference__japanese" lang="ja">{item.kanji}</p>
       <p lang="ja">{item.reading}</p>
+      {'speechSynthesis' in window && <button type="button" className="export-btn" onClick={() => say(item.kanji)}><Volume2 size={18} aria-hidden="true" /> Hear it</button>}
       <p className="review-card__nuance">{item.nuance}</p>
     </section>
   );
@@ -62,6 +66,7 @@ function GradeDetails({ grade, answer }: { grade: Grade; answer: string }) {
   );
 }
 
+type Result = Pick<Attempt, 'answer' | 'heard' | 'grade' | 'rating'>;
 interface Entry { id: string; item_id: string; repeat: boolean }
 
 export function Practice({ data, commit, onFinished }: {
@@ -109,7 +114,7 @@ export function Practice({ data, commit, onFinished }: {
 
   const [{ entry, schedule, item }] = left;
 
-  async function finish(result: Pick<Attempt, 'answer' | 'grade' | 'rating'>): Promise<boolean> {
+  async function finish(result: Result): Promise<boolean> {
     const { grade, rating } = result;
     const suggested = grade && ratingFor(grade);
     // Only the first try of the day moves the schedule. Another tab may have had it already.
@@ -133,10 +138,12 @@ function Card({ item, production, repeat, left, onNext }: {
   production: boolean;
   repeat: boolean;
   left: number;
-  onNext: (result: Pick<Attempt, 'answer' | 'grade' | 'rating'>) => Promise<boolean>;
+  onNext: (result: Result) => Promise<boolean>;
 }) {
   const [answer, setAnswer] = useState('');
-  const [phase, setPhase] = useState<'ask' | 'grading' | 'answered'>('ask');
+  const [phase, setPhase] = useState<'ask' | 'transcribing' | 'grading' | 'answered'>('ask');
+  const [clip, setClip] = useState<Blob | null>(null);
+  const [heard, setHeard] = useState<string | null>(null);
   const [grade, setGrade] = useState<Grade | null>(null);
   const [rating, setRating] = useState<Rating | null>(null);
   const [error, setError] = useState('');
@@ -163,9 +170,24 @@ function Card({ item, production, repeat, left, onNext }: {
     setAnswer(box.value);
   }
 
+  async function listen(recording: Blob) {
+    setClip(recording);
+    setHeard(null);
+    setError('');
+    setPhase('transcribing');
+    try {
+      const text = await transcribe(recording);
+      setHeard(text);
+      setAnswer(text);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+    setPhase('ask');
+  }
+
   async function check() {
     const typed = romajiToKana(answer).trim();
-    if (!typed || phase === 'grading') return;
+    if (!typed || phase !== 'ask') return;
     setAnswer(typed);
     setPhase('grading');
     setError('');
@@ -190,7 +212,7 @@ function Card({ item, production, repeat, left, onNext }: {
   async function next() {
     if (!rating || saving) return;
     setSaving(true);
-    if (!await onNext({ answer: answer.trim(), grade, rating })) setSaving(false);
+    if (!await onNext({ answer: answer.trim(), heard, grade, rating })) setSaving(false);
   }
 
   return (
@@ -212,11 +234,14 @@ function Card({ item, production, repeat, left, onNext }: {
 
         {phase !== 'answered' && production && (
           <form className="answer-form" onSubmit={(e) => { e.preventDefault(); void check(); }}>
-            <label htmlFor="answer" className="input-label">Your answer</label>
+            {canRecord && <RecordButton label={phase === 'transcribing' ? 'Writing down what you said…' : clip ? 'Record again' : 'Speak your answer'} disabled={phase !== 'ask'} onClip={(c) => void listen(c)} />}
+            {clip && <Playback clip={clip} />}
+            <label htmlFor="answer" className="input-label">{heard === null ? 'Your answer' : 'Is this what you said?'}</label>
             <textarea
-              id="answer" className="input-textarea" lang="ja" rows={2} maxLength={500} autoFocus autoComplete="off"
-              placeholder="Say it aloud, then type it. Romaji turns into hiragana."
-              value={answer} disabled={phase === 'grading'}
+              id="answer" className="input-textarea" lang="ja" rows={2} maxLength={500} autoComplete="off"
+              placeholder="Or type it. Romaji turns into hiragana." aria-describedby={heard === null ? undefined : 'heard-note'}
+              autoFocus={!canRecord || matchMedia('(pointer: fine)').matches} // on a phone the keyboard would cover the microphone
+              value={answer} disabled={phase !== 'ask'}
               autoCapitalize="none" autoCorrect="off" spellCheck={false}
               onChange={type}
               onCompositionStart={() => { composing.current = true; }}
@@ -228,10 +253,12 @@ function Card({ item, production, repeat, left, onNext }: {
                 }
               }}
             />
-            <button className="translate-btn" disabled={!answer.trim() || phase === 'grading'}>{phase === 'grading' ? 'Checking…' : 'Check my answer'}</button>
+            {heard !== null && <p id="heard-note" className="input-hint">Fix anything it misheard. It can also quietly correct mistakes, so if you made one, put it back.</p>}
+            <button className="translate-btn" disabled={!answer.trim() || phase !== 'ask'}>{phase === 'grading' ? 'Checking…' : 'Check my answer'}</button>
             {error && (
               <div className="error-box" role="alert">
                 <p>{error}</p>
+                {clip && heard === null && <button type="button" className="export-btn" onClick={() => void listen(clip)}>Try the same recording</button>}
                 <button type="button" className="export-btn" onClick={() => reveal(null)}>Compare it myself</button>
               </div>
             )}
@@ -249,6 +276,7 @@ function Card({ item, production, repeat, left, onNext }: {
               {grade ? VERDICT[ratingFor(grade)] : production ? 'Compare with this' : item.prompt}
             </h2>
             {answer.trim() && <p><strong>You:</strong> <span lang="ja">{answer.trim()}</span></p>}
+            {clip && <Playback clip={clip} />}
             {grade && <GradeDetails grade={grade} answer={answer} />}
             <Reference item={item} label={grade ? 'One way to say it' : 'Answer'} />
 

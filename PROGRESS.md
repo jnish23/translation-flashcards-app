@@ -4,7 +4,7 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 
 ## Milestones
 1. **Typed practice you can trust**: built on branch `milestone-1-typed-practice`. The Vercel preview works: sign-in and a practice session were done there on 2026-12-22. Not in production yet.
-2. Speaking: record, correct the transcript, then grade. Includes a test of about 30 recordings to see whether transcription silently fixes learner mistakes.
+2. **Speaking**: built on the same branch. Not yet tried with a real Gemini key or a real voice. The 60-clip speech test in Settings still has to be recorded by the learner.
 3. "I couldn't say it": capture, approve the Japanese, then make a card. Export unverified sentences for family to check.
 4. Grammar and register drills.
 5. Role-play, reviewed afterwards.
@@ -18,6 +18,8 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 - The Android wrapper is paused, because it cannot reach `/api`.
 
 - 2026-12-22: Romaji converts to hiragana while typing (`src/romaji.ts`, WanaKana plus fixes for double n, tch and capitals).
+- 2026-12-22: Speech to text is `gemini-transcribe-1`, about $0.25 a month at 25 answers a day. Claude's docs list no audio input. If the speech test shows fewer than 90% of mistakes surviving, compare a second service; the test clips are kept on the device (Cache Storage, `speech-test`) for that.
+- "Hear it" uses the device's own Japanese voice, so it is free, and its quality depends on the phone.
 
 ## Grader comparison (2026-12-22)
 53 answers with expected grades, `tests/grader/cases.json`, prompt g1 unless noted. Run through Claude Code
@@ -36,6 +38,7 @@ Prompt g2 (current) tells the grader to judge the sound, not the spelling. g1 ma
 One run each. The expected grades were written by a model and have not been checked by a person.
 
 ## Not verified yet
+- Real transcription: accuracy, speed, and whether it corrects mistakes. Tests use a fake microphone and fake replies.
 - A real Claude API call through the app, and `npm run eval:grader`.
 - Neon: the SQL has only run against a stand-in. After the first deployment, back up, then restore in a private window.
 - Romaji conversion on a real phone keyboard. Android was only simulated.
@@ -51,5 +54,7 @@ One run each. The expected grades were written by a model and have not been chec
 - `npm audit` lists 9 advisories in development tools (the Capacitor and Xcode chain). None ship in the app.
 
 ## Next
-- Finish the setup above, deploy, run `npm run eval:grader`, and try a session on the phone.
-- Then milestone 2.
+- Add `GEMINI_API_KEY` in Vercel (Preview and Production), then record the speech test on the phone and note the result here.
+- Ask which phone and browser is used.
+- Run `npm run eval:grader` with a real key.
+- Then milestone 3.

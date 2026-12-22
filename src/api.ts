@@ -29,6 +29,19 @@ async function call<T>(name: string, body?: unknown, seconds = 60): Promise<T> {
 export const checkSession = () => call('login');
 export const login = (passcode: string) => call('login', { passcode });
 export const gradeAnswer = (request: GradeRequest) => call<Grade>('grade', request, 30);
+
+export async function transcribe(clip: Blob): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as string);
+    reader.onerror = () => reject(new ApiError(0, 'The recording could not be read. Record it again.'));
+    reader.readAsDataURL(clip);
+  });
+  const { text } = await call<{ text: string }>('transcribe', { audio: dataUrl.slice(dataUrl.indexOf(',') + 1), type: clip.type }, 30);
+  if (!text) throw new ApiError(0, 'Nothing was heard. Try again a little closer to the phone.');
+  return text;
+}
+
 export const learn = (request: LearningRequest) => call<{ result: LearningResult; model: string }>('learn', request);
 
 const LAST_BACKUP = 'lastOnlineBackup';

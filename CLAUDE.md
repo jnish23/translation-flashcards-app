@@ -11,7 +11,7 @@ The brief is `japanese-app-prompt.md`. Progress, decisions and next steps are in
 - `api/*.ts`: Vercel functions, one line of routing each. Logic is in `server/`.
   In development a small plugin in `vite.config.ts` runs them inside `npm run dev`.
 - Files shared with the server import each other with a `.js` extension.
-- One LLM provider, Claude (`server/claude.ts`). The model is `CLAUDE_MODEL`, or
+- One LLM provider, Claude (`server/claude.ts`), plus Gemini for speech to text only. The model is `CLAUDE_MODEL`, or
   `DEFAULT_MODEL` when that is unset.
 - Environment variables are listed in `.env.example`. Never use the `VITE_` prefix for a
   secret: Vite publishes those values.
@@ -52,6 +52,15 @@ deleted. Reading it again is harmless because of the version rules above.
   (`ratingFor`), not chosen by the model. Style never lowers it.
 - Bump `GRADER_VERSION` when the prompt or schema changes. Run `npm run eval:grader`
   after any change to the prompt, schema or model.
+
+## Speaking
+- `src/Recorder.tsx` records a clip; `server/transcribe.ts` sends it to `gemini-transcribe-1` in
+  `verbatim` mode with `store: false`. Never send the expected answer or any hint with it, and never
+  use `smart` mode: both hide the learner's mistakes.
+- The transcript goes into the answer box to be checked before grading. `Attempt.heard` keeps the
+  original transcript. Practice recordings stay in memory and are never saved.
+- Settings has a speech test (`src/speechPairs.ts`) that measures how often transcription corrects
+  a deliberate mistake. Repeat it if the speech service changes.
 
 ## Japanese content
 Wrong Japanese is the biggest risk. Everything a model writes starts unverified and is

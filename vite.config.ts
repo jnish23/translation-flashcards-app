@@ -9,9 +9,9 @@ function devApi(env: Record<string, string>): Plugin {
     name: 'dev-api',
     apply: 'serve',
     configureServer(server) {
-      for (const key of ['ANTHROPIC_API_KEY', 'APP_PASSCODE', 'CLAUDE_MODEL', 'DATABASE_URL']) if (env[key]) process.env[key] ??= env[key]
+      for (const key of ['ANTHROPIC_API_KEY', 'APP_PASSCODE', 'CLAUDE_MODEL', 'DATABASE_URL', 'GEMINI_API_KEY']) if (env[key]) process.env[key] ??= env[key]
       const handle = async (req: IncomingMessage, res: ServerResponse) => {
-        const name = /^\/(login|grade|learn|backup)(?:\?|$)/.exec(req.url ?? '')?.[1]
+        const name = /^\/(login|grade|learn|backup|transcribe)(?:\?|$)/.exec(req.url ?? '')?.[1]
         const handler = name && (await server.ssrLoadModule(`/api/${name}.ts`))[req.method ?? 'GET']
         if (!handler) { res.statusCode = 404; res.end(); return }
         const chunks: Buffer[] = []

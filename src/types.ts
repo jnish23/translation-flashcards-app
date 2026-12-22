@@ -92,6 +92,7 @@ export interface Attempt {
   item_id: string;
   at: string;
   answer: string;
+  heard: string | null; // the transcript before any correction; null = typed
   grade: Grade | null; // null = self-graded
   suggested: Rating | null; // what the grader said, kept when disputed
   rating: Rating;
