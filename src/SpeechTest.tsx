@@ -1,19 +1,31 @@
-import { useState } from 'react';
-import { transcribe } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { ApiError, NOTHING_HEARD, transcribe } from './api';
 import { Playback, RecordButton } from './Recorder';
 import { canRecord } from './speech';
-import { CLIPS, summarize, whatWasHeard, type Heard } from './speechPairs';
+import { CLIPS, RIVALS, summarize, whatWasHeard, type Heard, type Rival } from './speechPairs';
 
 const KEY = 'speechTest';
 interface Result { transcript: string; heard: Heard }
 type Results = Record<string, Result>;
 
-function saved(): Results {
-  try { return (JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}) as Results; } catch { return {}; }
+const rivals = Object.keys(RIVALS) as Rival[];
+const rivalKey = (rival: Rival) => `${KEY}:${rival}`;
+
+function saved(key = KEY): Results {
+  try { return (JSON.parse(localStorage.getItem(key) ?? '{}') ?? {}) as Results; } catch { return {}; }
 }
 
 // Kept on the device so another transcription service can be tried without recording everything again.
-const keepClip = async (id: string, clip: Blob) => (await caches.open('speech-test')).put(`/speech-test/${id}`, new Response(clip));
+const savedClips = () => caches.open('speech-test');
+const keepClip = async (id: string, clip: Blob) => (await savedClips()).put(`/speech-test/${id}`, new Response(clip));
+
+/** A clip that is recorded again makes the other transcribers' answers for it out of date. */
+function forget(ids: string[]) {
+  for (const rival of rivals) {
+    const left = Object.entries(saved(rivalKey(rival))).filter(([id]) => !ids.includes(id));
+    localStorage.setItem(rivalKey(rival), JSON.stringify(Object.fromEntries(left)));
+  }
+}
 
 /** Does transcription quietly correct a learner's mistakes? Reads 30 sentence pairs to find out. */
 export function SpeechTest() {
@@ -50,6 +62,7 @@ export function SpeechTest() {
     const { [id]: _, ...rest } = results;
     setLast(null);
     keep(rest);
+    forget([id]);
   }
 
   if (!canRecord) return null;
@@ -77,14 +90,96 @@ export function SpeechTest() {
           )}
         </div>
       )}
-      {open && !next && <SpeechResult results={results} keep={keep} redo={redo} />}
+      {open && !next && (
+        <>
+          <SpeechResult results={results} keep={keep} redo={redo} restart={() => { keep({}); forget(CLIPS.map((c) => c.id)); }} />
+          <h3>Other transcribers</h3>
+          <p>These run on the recordings you already made. They write what they hear in hiragana. Each takes about 6 minutes, you can run both at once, and this screen has to stay open.</p>
+          {rivals.map((rival) => <RivalTest key={rival} rival={rival} />)}
+        </>
+      )}
     </section>
   );
 }
 
-function SpeechResult({ results, keep, redo }: { results: Results; keep: (r: Results) => void; redo: (id: string) => void }) {
+const PACE = 6_000; // ms between clips, for the free tier's limit per minute
+const LIMIT_WAIT = 60_000;
+
+function RivalTest({ rival }: { rival: Rival }) {
+  const [results, setResults] = useState(() => saved(rivalKey(rival)));
+  const [state, setState] = useState<'idle' | 'running' | 'waiting' | 'finished'>('idle');
+  const [note, setNote] = useState('');
+  const mounted = useRef(true);
+  const done = CLIPS.filter((c) => results[c.id]).length;
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  function keep(changed: Results) {
+    setResults(changed);
+    localStorage.setItem(rivalKey(rival), JSON.stringify(changed));
+  }
+
+  async function run() {
+    setState('running');
+    setNote('');
+    const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    let missing = 0;
+    let refusals = 0;
+    try {
+      const clips = await savedClips();
+      for (const c of CLIPS) {
+        while (mounted.current && !saved(rivalKey(rival))[c.id]) {
+          const file = await clips.match(`/speech-test/${c.id}`);
+          if (!file) { missing++; break; }
+          let transcript = '';
+          try {
+            transcript = await transcribe(await file.blob(), rival);
+          } catch (err) {
+            const status = err instanceof ApiError ? err.status : 0;
+            if (status === 429 && ++refusals < 3) {
+              setState('waiting');
+              await pause(LIMIT_WAIT);
+              setState('running');
+              continue;
+            }
+            if (status !== NOTHING_HEARD) throw err;
+          }
+          if (!mounted.current) return;
+          refusals = 0;
+          keep({ ...saved(rivalKey(rival)), [c.id]: { transcript, heard: whatWasHeard(c.pair, transcript) } });
+          await pause(PACE);
+        }
+      }
+      if (missing) setNote(`Left out, because the recording is no longer on this phone: ${missing}.`);
+      setState('finished');
+    } catch (err) {
+      setNote((err as Error).message);
+      setState('idle');
+    }
+  }
+
+  const finished = done === CLIPS.length || (state === 'finished' && done > 0);
+  return (
+    <div className="speech-test">
+      <h4>{RIVALS[rival]}</h4>
+      {note && <p className="record-error" role="alert">{note}</p>}
+      {finished ? <SpeechResult results={results} keep={keep} restart={() => { keep({}); setState('idle'); }} /> : (
+        <button className="export-btn" disabled={state === 'running' || state === 'waiting'} onClick={() => void run()}>
+          {state === 'waiting' ? `Waiting a minute for the free limit (${done} of ${CLIPS.length})`
+            : state === 'running' ? `Listening to your recordings (${done} of ${CLIPS.length})`
+            : `${done ? 'Carry on with' : 'Try'} ${RIVALS[rival]}${done ? ` (${done} of ${CLIPS.length})` : ''}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function SpeechResult({ results, keep, redo, restart }: { results: Results; keep: (r: Results) => void; redo?: (id: string) => void; restart: () => void }) {
   const s = summarize(Object.fromEntries(Object.entries(results).map(([id, r]) => [id, r.heard])));
-  const unclear = CLIPS.filter((c) => results[c.id].heard === 'unclear');
+  const unclear = CLIPS.filter((c) => results[c.id]?.heard === 'unclear');
   const mistakes = s.kept + s.fixed;
   const judge = (id: string, heard: Heard) => keep({ ...results, [id]: { ...results[id], heard } });
 
@@ -93,27 +188,30 @@ function SpeechResult({ results, keep, redo }: { results: Results; keep: (r: Res
       <p className="verdict">{s.kept} of {mistakes} mistakes came through as you said them.</p>
       <p>{s.fixed} were quietly corrected. {s.falseError} of {s.fair + s.falseError} correct sentences were written down with a mistake you did not make.</p>
       {unclear.length === 0 && (
-        <p>{s.kept >= 0.9 * mistakes ? 'That is good enough to grade from speech, as long as you check the transcript.' : 'That is too many to trust. Check particles and endings in every transcript, and send these numbers to Claude so another service can be tried.'}</p>
+        <p>{s.kept >= 0.9 * mistakes && s.fair >= 0.9 * (s.fair + s.falseError) ? 'That is good enough to grade from speech, as long as you check the transcript.' : 'That is not reliable enough to trust. Check particles and endings in every transcript.'}</p>
       )}
       {unclear.length > 0 && <p>{unclear.length} need your eye. What does the transcript show?</p>}
       {unclear.map((c) => (
         <div key={c.id} className="reference">
           <p>You read: <span lang="ja">{c.text}</span></p>
-          <p>It wrote: <span lang="ja">{results[c.id].transcript}</span></p>
+          <p>It wrote: <span lang="ja">{results[c.id].transcript || '(nothing)'}</span></p>
           <div className="phrase__actions">
             <button className="export-btn" onClick={() => judge(c.id, 'right')}>Correct Japanese</button>
             <button className="export-btn" onClick={() => judge(c.id, 'wrong')}>The mistake</button>
-            <button className="export-btn" onClick={() => redo(c.id)}>Neither, record again</button>
+            {redo && <button className="export-btn" onClick={() => redo(c.id)}>Neither, record again</button>}
           </div>
         </div>
       ))}
-      {s.fixed > 0 && (
-        <details>
-          <summary>What it corrected</summary>
-          <ul>{CLIPS.filter((c) => c.mistake && results[c.id].heard === 'right').map((c) => <li key={c.id} lang="ja">{c.text} → {results[c.id].transcript}</li>)}</ul>
-        </details>
-      )}
-      <button className="settings-remove-btn" onClick={() => { if (window.confirm('Delete these results and start again?')) keep({}); }}>Start again</button>
+      {([['What it corrected', true, 'right'], ['Mistakes it invented', false, 'wrong']] as const).map(([title, mistake, heard]) => {
+        const list = CLIPS.filter((c) => c.mistake === mistake && results[c.id]?.heard === heard);
+        return list.length > 0 && (
+          <details key={title}>
+            <summary>{title}</summary>
+            <ul>{list.map((c) => <li key={c.id} lang="ja">{c.text} → {results[c.id].transcript}</li>)}</ul>
+          </details>
+        );
+      })}
+      <button className="settings-remove-btn" onClick={() => { if (window.confirm('Delete these results and start again?')) restart(); }}>Start again</button>
     </div>
   );
 }

@@ -49,6 +49,9 @@ OTHER FIELDS
 - improved: the learner's own sentence with the smallest changes that fix the errors and register issues. If there are none, return the learner's sentence unchanged, in normal Japanese script with the kanji that fit the meaning. Do not swap in the reference. reading is all kana; romaji is lowercase Hepburn.
 - feedback: one or two encouraging, specific sentences. No filler.`;
 
+/** The bare sound of a text that is already in kana: no spaces or punctuation, and katakana as hiragana. */
+export const hiragana = (s: string) => s.normalize('NFKC').replace(/[\s\p{P}]/gu, '').replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+
 const text = { type: 'string' } as const;
 
 // Short required fields come last in each issue: long free text at the end can cut arrays short.

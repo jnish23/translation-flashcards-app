@@ -4,7 +4,7 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 
 ## Milestones
 1. **Typed practice you can trust**: built on branch `milestone-1-typed-practice`. The Vercel preview works: sign-in and a practice session were done there on 2026-12-22. Not in production yet.
-2. **Speaking**: built on the same branch. Recording, transcription and grading work on the learner's Android phone (2026-12-22). The 60-clip speech test is being recorded.
+2. **Speaking**: built on the same branch. Recording, transcription and grading work on the learner's Android phone (2026-12-22). The first speech test failed the 90% bar (below), so another transcriber is being compared.
 3. "I couldn't say it": capture, approve the Japanese, then make a card. Export unverified sentences for family to check.
 4. Grammar and register drills.
 5. Role-play, reviewed afterwards.
@@ -41,8 +41,15 @@ Prompt g2 told the grader to judge the sound, not the spelling. g1 marked 暑い
 熱い as a mistake. What Haiku still misses is borderline wording; it caught every clearly wrong answer.
 One run each. The expected grades were written by a model and have not been checked by a person.
 
+## Speech test (2026-12-22, Android phone, `gemini-transcribe-1`)
+18 of 30 deliberate mistakes survived (60%). None of the 30 correct sentences gained a mistake.
+- Particles: 10 of 12 survived. Lost: お風呂を, and 日本語を (the particle vanished).
+- Verb and adjective forms, and similar: 8 of 18 survived. All four wrong て or たら forms were fixed.
+- The learner redid a few until the mistake showed, so the true figure is lower.
+- Whichever transcriber wins needs a fresh set of sentences to confirm it, since this set chose it.
+
 ## Not verified yet
-- How often transcription corrects mistakes. Early sign: 待ちてください came back as 待ってください.
+- Whether `gemini-helium` or `gemini-3.5-flash-lite`, told to write sounds in hiragana, keep more mistakes. Neither has been called for real. Their free limits are not published.
 - `npm run eval:grader` against the real API.
 - Neon: the SQL has only run against a stand-in. After the first deployment, back up, then restore in a private window.
 - Romaji conversion on a real phone keyboard. Android was only simulated.
@@ -58,6 +65,7 @@ One run each. The expected grades were written by a model and have not been chec
 - `npm audit` lists 9 advisories in development tools (the Capacitor and Xcode chain). None ship in the app.
 
 ## Next
-- `GEMINI_API_KEY` is in Vercel. Record the speech test on the phone and note the result here.
+- Run both other transcribers on the saved recordings (Settings, Speech test) and note the results here.
+- Then choose one for Practice, and confirm it on new sentences.
 - Run `npm run eval:grader` with a real key.
 - Then milestone 3.

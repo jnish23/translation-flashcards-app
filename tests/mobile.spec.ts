@@ -511,3 +511,41 @@ test('a mishearing noticed after grading can be fixed and graded again', async (
   expect(asked.map((a) => [a.answer, a.spoken])).toEqual([['あけるから', true], ['あついから', true]]);
   expect(await stored(page, 'attempts')).toMatchObject([{ heard: 'あけるから', answer: 'あついから', rating: 'good', disputed: false }]);
 });
+
+test('other transcribers rerun the saved recordings, wait out the limit, and report invented mistakes', async ({ page }) => {
+  await page.clock.install();
+  const sent: Record<string, string>[] = [];
+  let limited = true;
+  await page.route('**/api/transcribe', (route) => {
+    sent.push(route.request().postDataJSON());
+    if (limited) { limited = false; return route.fulfill({ status: 429, json: { error: 'Limit.' } }); }
+    return route.fulfill({ json: { text: 'こうえんにあそびました' } });
+  });
+  await page.goto('/');
+  await page.evaluate(async () => {
+    const all: Record<string, unknown> = {};
+    for (let pair = 0; pair < 30; pair++) for (const kind of ['o', 'x']) all[`${pair}${kind}`] = { transcript: 't', heard: kind === 'o' ? 'right' : 'wrong' };
+    localStorage.setItem('speechTest', JSON.stringify(all));
+    const { '0o': _, '3x': __, ...most } = all; // one clip left to do, and one whose recording is gone
+    localStorage.setItem('speechTest:gemini-helium', JSON.stringify(most));
+    await (await caches.open('speech-test')).put('/speech-test/0o', new Response(new Blob(['abc'], { type: 'audio/webm;codecs=opus' })));
+  });
+  await page.reload();
+  await tab(page, 'Settings');
+  await page.getByRole('button', { name: 'See the result' }).click();
+  await page.getByRole('button', { name: 'Carry on with Gemini Helium (58 of 60)' }).click();
+  await expect(page.getByRole('button', { name: /Waiting a minute/ })).toBeVisible();
+  await page.clock.runFor(60_000);
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toEqual({ audio: 'YWJj', type: expect.stringMatching(/^audio\/webm/), engine: 'gemini-helium' });
+  await expect(page.getByText('59 of 60')).toBeVisible();
+  await page.clock.runFor(6_000);
+  await expect(page.getByText('29 of 29 mistakes came through')).toBeVisible();
+  await expect(page.getByText('1 of 30 correct sentences were written down with a mistake')).toBeVisible();
+  await expect(page.getByText('no longer on this phone: 1.')).toBeVisible();
+  await page.getByText('Mistakes it invented').click();
+  await expect(page.getByText('公園で遊びました → こうえんにあそびました')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Try Gemini Flash-Lite' })).toBeEnabled();
+  await page.screenshot({ path: 'screenshots/transcribers.png', fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

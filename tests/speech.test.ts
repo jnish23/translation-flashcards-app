@@ -15,7 +15,9 @@ test('speech pairs: 60 clips, and every sentence is recognised as what it is in 
   assert.equal(new Set(CLIPS.map((c) => c.id)).size, 60);
   for (const c of CLIPS) for (const text of [c.text, c.kana, `${c.text}。`]) assert.equal(whatWasHeard(c.pair, text), c.mistake ? 'wrong' : 'right', text);
   assert.equal(whatWasHeard(0, 'こんにちは'), 'unclear');
-  assert.equal(whatWasHeard(2, '7時に起きました。'), 'right');
+  // Real transcripts from the first test, and ways a kana transcript may spell things.
+  for (const [pair, text, want] of [[2, '7時に起きました。', 'right'], [2, '7 で起きました。', 'wrong'], [8, '日本語わかります。', 'right'],
+    [9, 'バスを来ました', 'wrong'], [9, 'ばすできました', 'right'], [1, 'でんしゃおのります', 'wrong'], [11, 'むすこわにさいです', 'right']] as const) assert.equal(whatWasHeard(pair, text), want, text);
 });
 
 test('speech summary counts mistakes that were kept, fixed or invented', () => {
@@ -41,12 +43,24 @@ test('transcribe: locked, literal, never told the expected answer, and not kept 
   });
 });
 
+test('transcribe: a general model gets instructions but never the sentence, and unknown ones are refused', async (t) => {
+  process.env.GEMINI_API_KEY = 'test-only';
+  const mock = t.mock.method(globalThis, 'fetch', async () => new Response(heard('さむいでした')));
+  for (const engine of ['other', 'toString', 5]) assert.equal((await post({ ...clip, engine })).status, 400);
+  assert.equal(mock.mock.callCount(), 0);
+  assert.deepEqual(await (await post({ ...clip, engine: 'gemini-helium' })).json(), { text: 'さむいでした' });
+  const sent = JSON.parse((mock.mock.calls[0].arguments as unknown as [string, RequestInit])[1].body as string);
+  assert.deepEqual([sent.model, sent.store, sent.generation_config, sent.input[1]], ['gemini-helium', false, undefined, { type: 'audio', data: 'AAAA', mime_type: 'audio/m4a' }]);
+  // No sentence from the test may leak into the instructions.
+  for (const c of CLIPS) assert.ok(!sent.system_instruction.includes(c.kana.slice(-7)) && !sent.system_instruction.includes(c.text));
+});
+
 test('transcribe: silence is empty, and failures become clear errors without leaking details', async (t) => {
   assert.equal(parseTranscript(JSON.stringify({ status: 'completed', steps: [] })), '');
   t.mock.method(console, 'error', () => {});
   for (const bad of ['', 'null', '{}', heard('a', 'failed')]) assert.throws(() => parseTranscript(bad), /incomplete/);
   const mock = t.mock.method(globalThis, 'fetch', async () => new Response('{}'));
-  for (const [status, text, want, message] of [[400, 'API key not valid: secret', 502, /key was rejected/], [429, '', 503, /limit/], [500, 'secret', 502, /could not be transcribed/]] as const) {
+  for (const [status, text, want, message] of [[400, 'API key not valid: secret', 502, /key was rejected/], [429, '', 429, /limit/], [500, 'secret', 502, /could not be transcribed/]] as const) {
     mock.mock.mockImplementation(async () => new Response(text, { status }));
     const response = await post(clip);
     const { error } = await response.json();

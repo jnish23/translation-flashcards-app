@@ -1,5 +1,5 @@
 import type { Audience, Grade, GradeIssue, GradeRequest } from '../src/types.js';
-import { GRADE_PROMPT, GRADE_SCHEMA, GRADER_VERSION, gradeInput } from '../src/grading.js';
+import { GRADE_PROMPT, GRADE_SCHEMA, GRADER_VERSION, gradeInput, hiragana } from '../src/grading.js';
 import { HttpError } from './auth.js';
 import { askClaude, type Usage } from './claude.js';
 import { str } from './http.js';
@@ -22,16 +22,13 @@ export function gradeRequest(body: Record<string, unknown>): GradeRequest {
 
 type RawIssue = GradeIssue & { original_reading: string; replacement_reading: string };
 
-// Katakana and hiragana count as the same sound.
-const sound = (s: string) => s.normalize('NFKC').replace(/[\s\p{P}]/gu, '').replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
-
 /**
  * The model sometimes marks a kanji that only looks different, though the prompt forbids it.
  * Spoken, that is the transcriber's doing and is dropped. Typed, it is shown but costs nothing.
  */
 function settleIssue({ original_reading, replacement_reading, ...issue }: RawIssue, spoken: boolean): GradeIssue[] {
-  const heard = sound(original_reading);
-  if (!heard || heard !== sound(replacement_reading)) return [issue];
+  const heard = hiragana(original_reading);
+  if (!heard || heard !== hiragana(replacement_reading)) return [issue];
   return spoken ? [] : [{ ...issue, kind: 'style', severity: 'minor' }];
 }
 

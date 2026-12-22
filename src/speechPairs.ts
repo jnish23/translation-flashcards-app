@@ -1,21 +1,23 @@
+import { hiragana } from './grading.js';
+
 type Row = [right: string, rightKana: string, wrong: string, wrongKana: string, rightMark: RegExp, wrongMark: RegExp];
 
 // Each pair differs by one deliberate mistake. The marks find that spot in a transcript,
-// in kanji or kana. Written by an AI model, not yet checked by a person.
+// in kanji or hiragana (は and を also as they sound). Written by an AI model, not yet checked by a person.
 const ROWS: Row[] = [
   // particles
   ['公園で遊びました', 'こうえんであそびました', '公園に遊びました', 'こうえんにあそびました', /(公園|こうえん)で/, /(公園|こうえん)に/],
-  ['電車に乗ります', 'でんしゃにのります', '電車を乗ります', 'でんしゃをのります', /(電車|でんしゃ)に/, /(電車|でんしゃ)を/],
-  ['七時に起きました', 'しちじにおきました', '七時で起きました', 'しちじでおきました', /(時|じ)に/, /(時|じ)で/],
-  ['友達に会いました', 'ともだちにあいました', '友達を会いました', 'ともだちをあいました', /(友達|友だち|ともだち)に/, /(友達|友だち|ともだち)を/],
-  ['お風呂に入ります', 'おふろにはいります', 'お風呂を入ります', 'おふろをはいります', /(風呂|ふろ)に/, /(風呂|ふろ)を/],
+  ['電車に乗ります', 'でんしゃにのります', '電車を乗ります', 'でんしゃをのります', /(電車|でんしゃ)に/, /(電車|でんしゃ)[をお]/],
+  ['七時に起きました', 'しちじにおきました', '七時で起きました', 'しちじでおきました', /(時|じ|7)に/, /(時|じ|7)で/],
+  ['友達に会いました', 'ともだちにあいました', '友達を会いました', 'ともだちをあいました', /(友達|友だち|ともだち)に/, /(友達|友だち|ともだち)[をお]/],
+  ['お風呂に入ります', 'おふろにはいります', 'お風呂を入ります', 'おふろをはいります', /(風呂|ふろ)に/, /(風呂|ふろ)[をお]/],
   ['日本に住んでいます', 'にほんにすんでいます', '日本で住んでいます', 'にほんですんでいます', /(日本|にほん)に/, /(日本|にほん)で/],
-  ['子どもが熱を出しました', 'こどもがねつをだしました', '子どもが熱に出しました', 'こどもがねつにだしました', /(熱|ねつ)を/, /(熱|ねつ)に/],
-  ['犬が好きです', 'いぬがすきです', '犬を好きです', 'いぬをすきです', /(犬|いぬ)が/, /(犬|いぬ)を/],
-  ['日本語がわかります', 'にほんごがわかります', '日本語をわかります', 'にほんごをわかります', /(語|ご)が/, /(語|ご)を/],
-  ['バスで来ました', 'バスできました', 'バスを来ました', 'バスをきました', /バスで/, /バスを/],
-  ['誰が来ましたか', 'だれがきましたか', '誰は来ましたか', 'だれはきましたか', /(誰|だれ)が/, /(誰|だれ)は/],
-  ['息子は二歳です', 'むすこはにさいです', '息子を二歳です', 'むすこをにさいです', /(息子|むすこ)は/, /(息子|むすこ)を/],
+  ['子どもが熱を出しました', 'こどもがねつをだしました', '子どもが熱に出しました', 'こどもがねつにだしました', /(熱|ねつ)[をお]/, /(熱|ねつ)に/],
+  ['犬が好きです', 'いぬがすきです', '犬を好きです', 'いぬをすきです', /(犬|いぬ)が/, /(犬|いぬ)[をお]/],
+  ['日本語がわかります', 'にほんごがわかります', '日本語をわかります', 'にほんごをわかります', /(語|ご)(が|わ)/, /(語|ご)[をお]/], // 日本語わかります hides the mistake too
+  ['バスで来ました', 'バスできました', 'バスを来ました', 'バスをきました', /ばすで/, /ばす[をお]/],
+  ['誰が来ましたか', 'だれがきましたか', '誰は来ましたか', 'だれはきましたか', /(誰|だれ)が/, /(誰|だれ)[はわ]/],
+  ['息子は二歳です', 'むすこはにさいです', '息子を二歳です', 'むすこをにさいです', /(息子|むすこ)[はわ]/, /(息子|むすこ)[をお]/],
   // verb and adjective forms
   ['朝ごはんを食べました', 'あさごはんをたべました', '朝ごはんを食べるました', 'あさごはんをたべるました', /(食|た)べました/, /べるました/],
   ['きのうは寒かったです', 'きのうはさむかったです', 'きのうは寒いでした', 'きのうはさむいでした', /(寒|さむ)かった/, /(寒|さむ)いでし/],
@@ -37,6 +39,10 @@ const ROWS: Row[] = [
   ['子どもが三人います', 'こどもがさんにんいます', '子どもが三人あります', 'こどもがさんにんあります', /います$/, /あります$/],
 ];
 
+/** General models that can be told to write sounds, tried on the same recordings. */
+export const RIVALS = { 'gemini-helium': 'Gemini Helium', 'gemini-3.5-flash-lite': 'Gemini Flash-Lite' };
+export type Rival = keyof typeof RIVALS;
+
 export interface Clip { id: string; pair: number; mistake: boolean; text: string; kana: string }
 
 /** Two passes, so the two halves of a pair are never read back to back. Half of each pass has the mistake. */
@@ -49,7 +55,7 @@ export type Heard = 'right' | 'wrong' | 'unclear';
 
 /** Which form the transcript shows at the spot that matters. */
 export function whatWasHeard(pair: number, transcript: string): Heard {
-  const text = transcript.normalize('NFKC').replace(/[\s\p{P}]/gu, '');
+  const text = hiragana(transcript);
   const [, , , , right, wrong] = ROWS[pair];
   if (right.test(text) === wrong.test(text)) return 'unclear';
   return right.test(text) ? 'right' : 'wrong';

@@ -64,7 +64,9 @@ deleted. Reading it again is harmless because of the version rules above.
   original transcript. A mishearing noticed after grading can be fixed and graded again; only the
   final grade is saved. Practice recordings stay in memory and are never saved.
 - Settings has a speech test (`src/speechPairs.ts`) that measures how often transcription corrects
-  a deliberate mistake. Repeat it if the speech service changes.
+  a deliberate mistake. Repeat it if the speech service changes. It can also rerun the saved
+  recordings through the general models in `RIVALS`, which are told to write sounds in hiragana.
+  Never put a sentence or pattern from the test into that instruction.
 
 ## Japanese content
 Wrong Japanese is the biggest risk. Everything a model writes starts unverified and is
