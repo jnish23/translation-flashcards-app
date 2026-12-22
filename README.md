@@ -10,7 +10,7 @@ I wanted a tool where the context is part of the question, and where the answer 
 
 ## What it does
 
-- **Practice.** A daily session of up to 25 prompts, 5 of them new. You answer in your own words and any natural answer is accepted.
+- **Practice.** A daily session of up to 25 prompts, 5 of them new. You answer in your own words and any natural answer is accepted. Romaji turns into hiragana as you type.
 - **Grading that separates mistakes from taste.** Real mistakes, the wrong tone for the listener, and optional style tips are shown separately. Style never lowers the grade, and you can overrule any grade.
 - **Translate and check.** Three natural options for an English phrase, or feedback on Japanese you wrote, for the listener you choose. Save the good ones.
 - **Honest labels.** Japanese written by a model says "Unverified" until you record who checked it.

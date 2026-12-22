@@ -27,7 +27,8 @@
     "lucide-react": "^1.65.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "ts-fsrs": "6.0.1"
+    "ts-fsrs": "6.0.1",
+    "wanakana": "^5.3.1"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.6.0",

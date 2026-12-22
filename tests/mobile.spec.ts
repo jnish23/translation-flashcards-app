@@ -333,3 +333,42 @@ test('restoring starts a new session, and a database closed by the phone is reop
   await expect(page.getByLabel('Said to').first()).toHaveValue('friend');
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+test('romaji turns into hiragana while typing, without disturbing the cursor or a Japanese keyboard', async ({ page, context }) => {
+  const asked: Record<string, string>[] = [];
+  await page.route('**/api/grade', (route) => { asked.push(route.request().postDataJSON()); return route.fulfill({ json: grade() }); });
+  await page.goto('/');
+  const box = page.getByLabel('Your answer');
+  await box.pressSequentially('konnichiwa, minna no hon');
+  await expect(box).toHaveValue('こんにちわ, みんな の ほn');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.type('ka');
+  await expect(box).toHaveValue('こかんにちわ, みんな の ほn');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('ki'); // the cursor stayed where the typing was
+  await expect(box).toHaveValue('こきんにちわ, みんな の ほn');
+
+  // What phone keyboards do: text arrives as a "composition" that is rewritten with every key.
+  const cdp = await context.newCDPSession(page);
+  const compose = (text: string) => cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  await box.fill('');
+  for (const text of ['ｋ', 'か', 'かｎ', 'かん', 'かんｊ', 'かんじ', '漢字']) {
+    await compose(text);
+    await expect(box).toHaveValue(text); // a Japanese keyboard is left to do its own work
+  }
+  await cdp.send('Input.insertText', { text: '漢字' });
+  await expect(box).toHaveValue('漢字');
+  await compose('k'); // an English Android keyboard
+  await compose('ka');
+  await expect(box).toHaveValue('漢字か');
+  await compose('r');
+  await compose('ra');
+  await expect(box).toHaveValue('漢字から');
+
+  await box.fill('');
+  await box.pressSequentially('gohan');
+  await page.getByRole('button', { name: 'Check my answer' }).click();
+  await expect(page.getByText('You: ごはん')).toBeVisible();
+  expect(asked[0].answer).toBe('ごはん');
+});

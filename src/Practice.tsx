@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { gradeAnswer } from './api';
 import type { Collection } from './backup';
 import { AUDIENCE_LABEL, ratingFor } from './grading';
+import { romajiToKana } from './romaji';
 import { applyRating, attemptedToday, buildQueue } from './schedule';
 import type { Attempt, Grade, Item, Rating } from './types';
 
@@ -145,13 +146,32 @@ function Card({ item, production, repeat, left, onNext }: {
 
   useEffect(() => { if (phase === 'answered') result.current?.focus(); }, [phase]);
 
+  function type(e: ChangeEvent<HTMLTextAreaElement>) {
+    const box = e.target;
+    const { data, inputType, isComposing } = e.nativeEvent as InputEvent;
+    // A Japanese keyboard does its own converting. Android's English one also "composes", but in plain letters.
+    const japaneseKeyboard = isComposing && /[^ -~]/.test(data ?? '');
+    if (!japaneseKeyboard && !inputType?.startsWith('delete')) {
+      const before = box.value.slice(0, box.selectionStart);
+      const after = box.value.slice(box.selectionStart);
+      const kana = romajiToKana(before, true);
+      if (kana !== before) {
+        box.value = kana + after;
+        box.setSelectionRange(kana.length, kana.length); // otherwise the cursor jumps to the end
+      }
+    }
+    setAnswer(box.value);
+  }
+
   async function check() {
-    if (!answer.trim() || phase === 'grading') return;
+    const typed = romajiToKana(answer).trim();
+    if (!typed || phase === 'grading') return;
+    setAnswer(typed);
     setPhase('grading');
     setError('');
     try {
       const { prompt, context, audience, kanji } = item;
-      const next = await gradeAnswer({ prompt, context, audience, reference: kanji, answer: answer.trim() });
+      const next = await gradeAnswer({ prompt, context, audience, reference: kanji, answer: typed });
       setGrade(next);
       setRating(ratingFor(next));
       setPhase('answered');
@@ -195,9 +215,10 @@ function Card({ item, production, repeat, left, onNext }: {
             <label htmlFor="answer" className="input-label">Your answer</label>
             <textarea
               id="answer" className="input-textarea" lang="ja" rows={2} maxLength={500} autoFocus autoComplete="off"
-              placeholder="Say it aloud, then type or dictate it"
+              placeholder="Say it aloud, then type it. Romaji turns into hiragana."
               value={answer} disabled={phase === 'grading'}
-              onChange={(e) => setAnswer(e.target.value)}
+              autoCapitalize="none" autoCorrect="off" spellCheck={false}
+              onChange={type}
               onCompositionStart={() => { composing.current = true; }}
               onCompositionEnd={() => { composing.current = false; }}
               onKeyDown={(e) => {

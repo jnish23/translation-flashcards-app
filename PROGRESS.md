@@ -3,7 +3,7 @@
 Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 
 ## Milestones
-1. **Typed practice you can trust**: built on branch `milestone-1-typed-practice`, not deployed.
+1. **Typed practice you can trust**: built on branch `milestone-1-typed-practice`. The Vercel preview works: sign-in and a practice session were done there on 2026-12-22. Not in production yet.
 2. Speaking: record, correct the transcript, then grade. Includes a test of about 30 recordings to see whether transcription silently fixes learner mistakes.
 3. "I couldn't say it": capture, approve the Japanese, then make a card. Export unverified sentences for family to check.
 4. Grammar and register drills.
@@ -16,6 +16,8 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 - The app needs an API key. A Claude subscription login cannot be used by an app.
 - Default model is Haiku, for cost. Set `CLAUDE_MODEL` to switch.
 - The Android wrapper is paused, because it cannot reach `/api`.
+
+- 2026-12-22: Romaji converts to hiragana while typing (`src/romaji.ts`, WanaKana plus fixes for double n, tch and capitals).
 
 ## Grader comparison (2026-12-22)
 53 answers with expected grades, `tests/grader/cases.json`, prompt g1 unless noted. Run through Claude Code
@@ -35,9 +37,8 @@ One run each. The expected grades were written by a model and have not been chec
 
 ## Not verified yet
 - A real Claude API call through the app, and `npm run eval:grader`.
-- A Vercel deployment, including how it bundles the shared code.
 - Neon: the SQL has only run against a stand-in. After the first deployment, back up, then restore in a private window.
-- A real phone.
+- Romaji conversion on a real phone keyboard. Android was only simulated.
 - All 40 starter sentences: reviewed by models only.
 
 ## Before the first deployment
