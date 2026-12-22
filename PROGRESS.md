@@ -18,7 +18,7 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 - The Android wrapper is paused, because it cannot reach `/api`.
 
 - 2026-12-22: Romaji converts to hiragana while typing (`src/romaji.ts`, WanaKana plus fixes for double n, tch and capitals).
-- 2026-12-22: Speech to text is `gemini-transcribe-1`, about $0.25 a month at 25 answers a day. Claude's docs list no audio input. If the speech test shows fewer than 90% of mistakes surviving, compare a second service; the test clips are kept on the device (Cache Storage, `speech-test`) for that.
+- 2026-12-22: Speech to text is `gemini-transcribe-1`, free tier by the learner's choice (Google may use the recordings), or about $0.25 a month with billing on. Claude's docs list no audio input. If the speech test shows fewer than 90% of mistakes surviving, compare a second service; the test clips are kept on the device (Cache Storage, `speech-test`) for that.
 - "Hear it" uses the device's own Japanese voice, so it is free, and its quality depends on the phone.
 
 ## Grader comparison (2026-12-22)
@@ -54,7 +54,7 @@ One run each. The expected grades were written by a model and have not been chec
 - `npm audit` lists 9 advisories in development tools (the Capacitor and Xcode chain). None ship in the app.
 
 ## Next
-- Add `GEMINI_API_KEY` in Vercel (Preview and Production), then record the speech test on the phone and note the result here.
+- `GEMINI_API_KEY` is in Vercel. Record the speech test on the phone and note the result here.
 - Ask which phone and browser is used.
 - Run `npm run eval:grader` with a real key.
 - Then milestone 3.
