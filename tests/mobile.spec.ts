@@ -160,7 +160,7 @@ test('no sideways scrolling in light or dark on any screen', async ({ page }) =>
   await page.goto('/');
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme });
-    for (const name of ['Practice', 'Translate', 'Phrases', 'Settings']) {
+    for (const name of ['Practice', 'Translate', 'Study', 'Phrases', 'Settings']) {
       await tab(page, name);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${name} ${colorScheme}`).toBe(true);
     }
@@ -330,7 +330,7 @@ test('restoring starts a new session, and a database closed by the phone is reop
 
   await page.evaluate(() => (window as unknown as { db: IDBDatabase }).db.close());
   await tab(page, 'Phrases');
-  await page.locator('.phrase summary').first().click();
+  await page.locator('.phrase summary:visible').first().click();
   await page.getByLabel('Said to').first().selectOption('friend');
   await expect(page.getByLabel('Said to').first()).toHaveValue('friend');
   await expect(page.getByRole('alert')).toHaveCount(0);
@@ -556,4 +556,80 @@ test("something I couldn't say: noted offline, looked up later, then corrected b
   await page.getByRole('button', { name: 'Save the change' }).click();
   await expect(page.getByText('Edited by you')).toBeVisible();
   expect((await stored(page, 'items')).filter((i) => i.source === 'me')).toMatchObject([{ kanji: '砂場が閉まってる0ね', romaji: 'sunabagashimatterune', verified_by: null, source_model: null }]);
+});
+
+test('a drill joins practice, needs its form, and says so when a natural answer avoids it', async ({ page }) => {
+  const asked: Record<string, string>[] = [];
+  let used = false;
+  await page.route('**/api/grade', (route) => { asked.push(route.request().postDataJSON()); return route.fulfill({ json: grade({ uses_required_form: used }) }); });
+  await page.goto('/');
+  await tab(page, 'Study');
+  await page.getByText('〜たら', { exact: true }).click();
+  await page.screenshot({ path: 'screenshots/study.png' });
+  await page.getByRole('button', { name: 'Add 4 to practice' }).click();
+  await expect(page.getByText('In practice, 0 of 4 started')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add 4 to practice' })).toHaveCount(0);
+
+  await page.reload(); // today's session is already built, so new cards join the next one
+  await expect(page.locator('.review-card__prompt')).toContainText("Once you've washed your hands");
+  await page.getByText('Use 〜たら').click();
+  await expect(page.locator('.form-hint')).toContainText('Past plain form: 洗う → 洗った');
+  await page.getByLabel('Your answer').fill('手を洗ってからね');
+  await page.getByRole('button', { name: 'Check my answer' }).click();
+  await expect(page.getByRole('heading', { name: 'Now try it with 〜たら' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Again', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: 'screenshots/drill.png', fullPage: true });
+  await page.getByRole('button', { name: 'Next' }).click();
+  used = true;
+  await page.getByLabel('Your answer').fill('おわったらおしえて');
+  await page.getByRole('button', { name: 'Check my answer' }).click();
+  await expect(page.getByRole('heading', { name: 'Natural and correct' })).toBeVisible();
+  expect(asked.map((a) => a.form)).toEqual(['〜たら', '〜たら']);
+});
+
+test('role-play: talk without corrections, survive a failed reply and a tab change, then review and keep a card', async ({ page }) => {
+  const asked: { task: string; scene: string; turns: { who: string; text: string }[] }[] = [];
+  let fail = true;
+  await page.route('**/api/roleplay', (route) => {
+    const body = route.request().postDataJSON();
+    asked.push(body);
+    if (body.task === 'review') {
+      const issue = { original: 'ふーふーするて', replacement: 'ふーふーして', explanation: 'する becomes して.', kind: 'error', severity: 'minor' };
+      const improved = { kanji: 'ふーふーして食べよう', reading: 'ふーふーしてたべよう', romaji: 'fuufuu shite tabeyou' };
+      return route.fulfill({ json: { model: 'claude-test', went_well: 'You offered a choice.', next_time: 'Practise the te form.', turns: [{ english: "Let's blow on it and eat", issues: [issue], improved }, { english: 'Well done!', issues: [], improved: { kanji: '上手！', reading: 'じょうず！', romaji: 'jouzu!' } }] } });
+    }
+    if (fail) { fail = false; return route.fulfill({ status: 502, json: { error: 'No answer.' } }); }
+    return route.fulfill({ json: { japanese: 'ふーふー！', reading: 'ふーふー！', english: 'Blow, blow!', over: asked.filter((a) => a.task === 'reply').length > 2 } });
+  });
+  await page.goto('/');
+  await tab(page, 'Study');
+  await page.getByRole('button', { name: 'Start: Dinner time' }).click();
+  await expect(page.getByText('やだ！いらない！').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Finish and review' })).toHaveCount(0);
+  await expect(page.getByText('Grammar forms')).toHaveCount(0);
+  const box = page.getByRole('textbox', { name: 'Your answer' });
+  await box.fill('ふーふーするて食べよう');
+  await page.getByRole('button', { name: 'Say it' }).click();
+  await expect(page.getByRole('alert')).toContainText('No answer.');
+  await expect(box).toHaveValue('ふーふーするて食べよう');
+  await page.getByRole('button', { name: 'Say it' }).click();
+  await expect(page.getByText('ふーふー！').first()).toBeVisible();
+  await expect(box).toHaveValue('');
+  await expect(page.getByText('する becomes して.')).toHaveCount(0); // no correction mid-conversation
+  await tab(page, 'Translate');
+  await tab(page, 'Study');
+  await box.fill('じょうず！');
+  await page.getByRole('button', { name: 'Say it' }).click();
+  await expect(page.getByText("That's a good place to stop.")).toBeVisible();
+  await page.screenshot({ path: 'screenshots/roleplay.png', fullPage: true });
+  await page.getByRole('button', { name: 'Finish and review' }).click();
+  await expect(page.getByText('You offered a choice.')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: 'ふーふーするて食べよう' }).getByText('する becomes して.')).toBeVisible();
+  await page.getByRole('button', { name: 'Save as a card' }).first().click();
+  await expect(page.getByRole('button', { name: 'Saved!' })).toBeVisible();
+  await page.screenshot({ path: 'screenshots/roleplay-review.png', fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(asked.at(-1)!.turns.map((t) => t.who)).toEqual(['them', 'me', 'them', 'me']); // ends on the learner's own line
+  expect((await stored(page, 'items')).filter((i) => i.context === 'Dinner time')).toMatchObject([{ kanji: 'ふーふーして食べよう', source: 'ai', source_model: 'claude-test', audience: 'child' }]);
+  expect(await stored(page, 'schedules')).toHaveLength(41);
 });

@@ -50,6 +50,7 @@ export interface Item extends TranslationOption {
   audience: Audience | null; // null = saved before audiences existed
   source: 'starter' | 'ai' | 'me'; // who wrote the Japanese as it stands
   source_model: string | null;
+  pattern: string | null; // the drill it belongs to, an id in src/patterns.ts
   verified_by: string | null; // null = no person has checked the Japanese
   verified_at: string | null;
   created_at: string;
@@ -84,6 +85,7 @@ export interface Grade {
   issues: GradeIssue[];
   improved: { kanji: string; reading: string; romaji: string };
   feedback: string;
+  uses_required_form?: boolean; // absent in grades from before drills
   model: string;
   prompt_version: string;
 }
@@ -104,12 +106,22 @@ export interface Attempt {
   was_new: boolean;
 }
 
+/** What the review says about one thing the learner said in a role-play. */
+export interface TurnReview {
+  english: string; // what they meant, good as a card's prompt
+  issues: GradeIssue[];
+  improved: Grade['improved'];
+}
+
+export interface RoleplayReview { turns: TurnReview[]; went_well: string; next_time: string; model: string }
+
 export interface GradeRequest {
   prompt: string;
   context: string;
   audience: Audience | null;
   reference: string;
   answer: string;
+  form: string | null; // a drill needs this form; null = any natural answer
   spoken: boolean; // the answer is a transcript, so its kanji are not the learner's choice
 }
 

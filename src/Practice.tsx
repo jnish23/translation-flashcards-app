@@ -1,13 +1,16 @@
-import { type ChangeEvent, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
-import { gradeAnswer, transcribe } from './api';
+import { AnswerInput } from './AnswerInput';
+import { gradeAnswer } from './api';
 import type { Collection } from './backup';
-import { AUDIENCE_LABEL, ratingFor } from './grading';
-import { Playback, RecordButton } from './Recorder';
+import { AUDIENCE_LABEL, ratingFor, soundsDifferent } from './grading';
+import { type Pattern, patternOf, requiredForm } from './patterns';
+import { Playback } from './Recorder';
 import { romajiToKana } from './romaji';
 import { applyRating, attemptedToday, buildQueue } from './schedule';
-import { canRecord, say } from './speech';
-import type { Attempt, Grade, Item, Rating } from './types';
+import { say } from './speech';
+import type { Attempt, Grade, GradeIssue, Item, Rating } from './types';
+import { useAnswer } from './useAnswer';
 
 const VERDICT: Record<Rating, string> = {
   good: 'Natural and correct',
@@ -16,6 +19,8 @@ const VERDICT: Record<Rating, string> = {
 };
 const RATINGS: [Rating, string][] = [['again', 'Again'], ['hard', 'Hard'], ['good', 'Good']];
 const ISSUE_LABEL = { error: 'Mistake', register: 'Wrong tone for this listener', style: 'Optional: another way' };
+
+export const QUIET_CHANGE = 'This version sounds different from yours. Compare them: a mistake may have been fixed without saying so.';
 
 // Punctuation and spacing are never part of a correction.
 const bare = (s: string) => s.normalize('NFKC').replace(/[\s\p{P}]/gu, '');
@@ -38,26 +43,42 @@ function Reference({ item, label }: { item: Item; label: string }) {
   );
 }
 
+export function PatternParts({ pattern }: { pattern: Pattern }) {
+  return (
+    <>
+      <ol>{pattern.build.map((part) => <li key={part}>{part}</li>)}</ol>
+      <p>{pattern.hook}</p>
+    </>
+  );
+}
+
+/** Shared with the role-play review. */
+export function Issues({ issues }: { issues: GradeIssue[] }) {
+  return issues.length > 0 && (
+    <ul className="feedback-list">
+      {issues.map((issue, i) => (
+        <li key={i}>
+          <span className={`feedback-label feedback-label--${issue.kind}`}>{ISSUE_LABEL[issue.kind]}</span>
+          <p className="feedback-change"><span lang="ja">{issue.original}</span> → <span lang="ja">{issue.replacement}</span></p>
+          <p>{issue.explanation}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function GradeDetails({ grade, answer }: { grade: Grade; answer: string }) {
   const corrected = !grade.conveys_intent || grade.issues.some((i) => i.kind !== 'style');
+  const changed = !corrected && soundsDifferent(answer, grade.improved.reading);
   return (
     <>
       <p>{grade.feedback}</p>
       <p><strong>What you said:</strong> {grade.meaning}</p>
-      {grade.issues.length > 0 && (
-        <ul className="feedback-list">
-          {grade.issues.map((issue, i) => (
-            <li key={i}>
-              <span className={`feedback-label feedback-label--${issue.kind}`}>{ISSUE_LABEL[issue.kind]}</span>
-              <p className="feedback-change"><span lang="ja">{issue.original}</span> → <span lang="ja">{issue.replacement}</span></p>
-              <p>{issue.explanation}</p>
-            </li>
-          ))}
-        </ul>
-      )}
+      <Issues issues={grade.issues} />
+      {changed && <p className="verdict verdict--hard">{QUIET_CHANGE}</p>}
       {bare(grade.improved.kanji) !== bare(answer) && (
         <div className="reference">
-          <p className="review-card__label">{corrected ? 'Your sentence, fixed' : 'Your sentence in normal writing'} <span className="tag tag--unverified">Unverified</span></p>
+          <p className="review-card__label">{corrected || changed ? 'Your sentence, fixed' : 'Your sentence in normal writing'} <span className="tag tag--unverified">Unverified</span></p>
           <p className="reference__japanese" lang="ja">{grade.improved.kanji}</p>
           <p lang="ja">{grade.improved.reading}</p>
         </div>
@@ -140,60 +161,27 @@ function Card({ item, production, repeat, left, onNext }: {
   left: number;
   onNext: (result: Result) => Promise<boolean>;
 }) {
-  const [answer, setAnswer] = useState('');
-  const [phase, setPhase] = useState<'ask' | 'transcribing' | 'grading' | 'answered'>('ask');
-  const [clip, setClip] = useState<Blob | null>(null);
-  const [heard, setHeard] = useState<string | null>(null);
+  const input = useAnswer();
+  const { answer, setAnswer, clip, heard, transcribing, setError } = input;
+  const [phase, setPhase] = useState<'ask' | 'grading' | 'answered'>('ask');
   const [grade, setGrade] = useState<Grade | null>(null);
   const [rating, setRating] = useState<Rating | null>(null);
-  const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
-  const composing = useRef(false);
+  const pattern = patternOf(item);
+  const avoided = grade?.uses_required_form === false && grade.conveys_intent;
   const result = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => { if (phase === 'answered') result.current?.focus(); }, [phase]);
 
-  function type(e: ChangeEvent<HTMLTextAreaElement>) {
-    const box = e.target;
-    const { data, inputType, isComposing } = e.nativeEvent as InputEvent;
-    // A Japanese keyboard does its own converting. Android's English one also "composes", but in plain letters.
-    const japaneseKeyboard = isComposing && /[^ -~]/.test(data ?? '');
-    if (!japaneseKeyboard && !inputType?.startsWith('delete')) {
-      const before = box.value.slice(0, box.selectionStart);
-      const after = box.value.slice(box.selectionStart);
-      const kana = romajiToKana(before, true);
-      if (kana !== before) {
-        box.value = kana + after;
-        box.setSelectionRange(kana.length, kana.length); // otherwise the cursor jumps to the end
-      }
-    }
-    setAnswer(box.value);
-  }
-
-  async function listen(recording: Blob) {
-    setClip(recording);
-    setHeard(null);
-    setError('');
-    setPhase('transcribing');
-    try {
-      const text = await transcribe(recording);
-      setHeard(text);
-      setAnswer(text);
-    } catch (err) {
-      setError((err as Error).message);
-    }
-    setPhase('ask');
-  }
-
   async function check() {
     const typed = romajiToKana(answer).trim();
-    if (!typed || phase !== 'ask') return;
+    if (!typed || phase !== 'ask' || transcribing) return;
     setAnswer(typed);
     setPhase('grading');
     setError('');
     try {
       const { prompt, context, audience, kanji } = item;
-      const next = await gradeAnswer({ prompt, context, audience, reference: kanji, answer: typed, spoken: heard !== null });
+      const next = await gradeAnswer({ prompt, context, audience, reference: kanji, answer: typed, form: requiredForm(item), spoken: heard !== null });
       setGrade(next);
       setRating(ratingFor(next));
       setPhase('answered');
@@ -238,40 +226,21 @@ function Card({ item, production, repeat, left, onNext }: {
         {production
           ? <p className="review-card__prompt">{item.prompt}</p>
           : <p className="review-card__kanji-front" lang="ja">{item.kanji}</p>}
+        {pattern && production && (
+          <details className="form-hint">
+            <summary>{pattern.register ? 'Think about who is listening' : <>Use <span lang="ja">{pattern.form}</span></>}</summary>
+            <PatternParts pattern={pattern} />
+          </details>
+        )}
 
         {phase !== 'answered' && production && (
-          <form className="answer-form" onSubmit={(e) => { e.preventDefault(); void check(); }}>
-            {canRecord && <RecordButton label={phase === 'transcribing' ? 'Writing down what you said…' : clip ? 'Record again' : 'Speak your answer'} disabled={phase !== 'ask'} onClip={(c) => void listen(c)} />}
-            {clip && <Playback clip={clip} />}
-            <label htmlFor="answer" className="input-label">{heard === null ? 'Your answer' : 'Is this what you said?'}</label>
-            <textarea
-              id="answer" className="input-textarea" lang="ja" rows={2} maxLength={500} autoComplete="off"
-              placeholder="Or type it. Romaji turns into hiragana." aria-describedby={heard === null ? undefined : 'heard-note'}
-              // On a phone the keyboard would cover the microphone, so wait until there is a transcript to fix.
-              autoFocus={!canRecord || heard !== null || matchMedia('(pointer: fine)').matches}
-              value={answer} disabled={phase !== 'ask'}
-              autoCapitalize="none" autoCorrect="off" spellCheck={false}
-              onChange={type}
-              onCompositionStart={() => { composing.current = true; }}
-              onCompositionEnd={() => { composing.current = false; }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey && !composing.current && !e.nativeEvent.isComposing && e.keyCode !== 229) {
-                  e.preventDefault();
-                  void check();
-                }
-              }}
-            />
-            {heard !== null && <p id="heard-note" className="input-hint">It writes only the sounds. Fix anything it misheard, and if you made a mistake that it left out, put it back.</p>}
-            <button className="translate-btn" disabled={!answer.trim() || phase !== 'ask'}>{phase === 'grading' ? 'Checking…' : 'Check my answer'}</button>
-            {error && (
-              <div className="error-box" role="alert">
-                <p>{error}</p>
-                {clip && heard === null && <button type="button" className="export-btn" onClick={() => void listen(clip)}>Try the same recording</button>}
-                <button type="button" className="export-btn" onClick={() => reveal(null)}>Compare it myself</button>
-              </div>
-            )}
-            {phase === 'ask' && <button type="button" className="show-answer-btn" onClick={() => reveal('again')}>I don't know, show me</button>}
-          </form>
+          <AnswerInput input={input} disabled={phase !== 'ask'} onSubmit={() => void check()}
+            onError={<button type="button" className="export-btn" onClick={() => reveal(null)}>Compare it myself</button>}>
+            <button className="translate-btn" disabled={!answer.trim() || phase !== 'ask' || transcribing}>{phase === 'grading' ? 'Checking…' : 'Check my answer'}</button>
+          </AnswerInput>
+        )}
+        {phase === 'ask' && production && !transcribing && (
+          <button type="button" className="show-answer-btn" onClick={() => reveal('again')}>I don't know, show me</button>
         )}
 
         {phase !== 'answered' && !production && (
@@ -281,7 +250,7 @@ function Card({ item, production, repeat, left, onNext }: {
         {phase === 'answered' && (
           <div className="answer-result">
             <h2 ref={result} tabIndex={-1} className={grade ? `verdict verdict--${ratingFor(grade)}` : 'verdict'}>
-              {grade ? VERDICT[ratingFor(grade)] : production ? 'Compare with this' : item.prompt}
+              {avoided ? <>Now try it with <span lang="ja">{pattern?.form}</span></> : grade ? VERDICT[ratingFor(grade)] : production ? 'Compare with this' : item.prompt}
             </h2>
             {answer.trim() && <p><strong>You:</strong> <span lang="ja">{answer.trim()}</span></p>}
             {clip && <Playback clip={clip} />}

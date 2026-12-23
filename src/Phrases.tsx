@@ -59,7 +59,7 @@ export function Phrases({ data, commit }: {
               <p lang="ja">{item.reading}</p>
               <p>{item.nuance}</p>
               {item.context && <p className="review-card__context">{item.context}</p>}
-              <p className="review-card__context">{item.source === 'me' ? 'Edited by you' : `${item.source === 'starter' ? 'Starter set' : 'Saved by you'}, written by ${item.source_model ?? 'an AI model (not recorded)'}`}</p>
+              <p className="review-card__context">{item.source === 'me' ? 'Edited by you' : `${item.pattern ? 'Drill' : item.source === 'starter' ? 'Starter set' : 'Saved by you'}, written by ${item.source_model ?? 'an AI model (not recorded)'}`}</p>
               <EditJapanese key={item.updated_at} item={item} onSave={(kanji, reading) => change(item, { kanji, reading, romaji: toRomaji(reading), source: 'me', source_model: null, verified_by: null, verified_at: null })} />
               <label className="input-label">Said to{' '}
                 <select value={item.audience ?? ''} onChange={(e) => change(item, { audience: (e.target.value || null) as Audience | null })}>

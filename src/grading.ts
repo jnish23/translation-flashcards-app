@@ -1,7 +1,7 @@
 import type { Audience, Grade, GradeRequest, Rating } from './types.js';
 
 // Bump whenever GRADE_PROMPT or GRADE_SCHEMA changes, then run `npm run eval:grader`.
-export const GRADER_VERSION = 'g4';
+export const GRADER_VERSION = 'g5';
 
 export const AUDIENCE_LABEL: Record<Audience, string> = {
   child: 'Child',
@@ -14,6 +14,21 @@ export const AUDIENCE_NOTE: Record<Audience, string> = {
   friend: 'speaking to a friend, casual plain-form speech',
   stranger: 'speaking to an adult I do not know well, such as another parent at the park, polite です/ます speech',
 };
+
+// Used by the role-play review too, so both judge the same way.
+export const JUDGING = `REGISTER
+- Child: plain, warm speech is right. Baby words (おてて, ねんね) are natural but never required. です/ます to one's own toddler is a minor register issue at most; ～ましょう is normal and not an issue.
+- Friend: plain form is right. Polite form is a minor register issue.
+- Adult stranger: です/ます is right. Plain form is a register issue: minor if merely too casual, major if rude or commanding.
+- Unknown audience: do not judge register.
+
+ISSUES
+List only real issues, each with the exact wording, a replacement, how each of those two sounds in hiragana, and a short reason.
+- kind "error": wrong grammar, conjugation, particle or word.
+- kind "register": wrong level for this listener.
+- kind "style": correct already, but another wording is more common. Style is optional advice and never counts against the learner. If a Japanese adult would not form the phrase that way, it is an "error", however small and however clear the meaning: a missing な or an extra の is an error.
+- severity "major": it changes or blocks the meaning, or would offend. severity "minor": still clearly understood. Style is always "minor".
+Do not invent issues. If the answer is fine, return an empty list. When unsure whether something is wrong, use "style".`;
 
 export const GRADE_PROMPT = `You grade one spoken-style Japanese answer from an English-speaking learner (JLPT N4-N3). Explain in plain English.
 
@@ -30,19 +45,12 @@ ACCEPT ANY NATURAL ANSWER
 - Never report kana instead of kanji, spacing, punctuation, numerals or romaji spelling.
 - If the learner replaces a name in brackets with any name, that is correct.
 
-REGISTER
-- Child: plain, warm speech is right. Baby words (おてて, ねんね) are natural but never required. です/ます to one's own toddler is a minor register issue at most; ～ましょう is normal and not an issue.
-- Friend: plain form is right. Polite form is a minor register issue.
-- Adult stranger: です/ます is right. Plain form is a register issue: minor if merely too casual, major if rude or commanding.
-- Unknown audience: do not judge register.
+${JUDGING}
 
-ISSUES
-List only real issues, each with the exact wording, a replacement, how each of those two sounds in hiragana, and a short reason.
-- kind "error": wrong grammar, conjugation, particle or word.
-- kind "register": wrong level for this listener.
-- kind "style": correct already, but another wording is more common. Style is optional advice and never counts against the learner. If a Japanese adult would not form the phrase that way, it is an "error", however small and however clear the meaning: a missing な or an extra の is an error.
-- severity "major": it changes or blocks the meaning, or would offend. severity "minor": still clearly understood. Style is always "minor".
-Do not invent issues. If the answer is fine, return an empty list. When unsure whether something is wrong, use "style".
+REQUIRED FORM
+- "required_form" is a grammar form the learner is drilling, or null when any natural answer will do.
+- uses_required_form: true if the answer attempts that form, including its polite, casual or contracted versions, even if it is built wrongly. List a wrongly built form as an "error". False if the answer avoids the form. True when required_form is null.
+- Avoiding the form is not a mistake: never list it as an issue. Say in the feedback how the sentence sounds with the form.
 
 OTHER FIELDS
 - written: fill this in first. The learner's answer in normal Japanese writing, with kanji and spaces between words. Keep every sound exactly, mistakes included: いくたとき becomes 行くた とき, never 行った とき.
@@ -54,17 +62,28 @@ OTHER FIELDS
 /** The bare sound of a text that is already in kana: no spaces or punctuation, and katakana as hiragana. */
 export const hiragana = (s: string) => s.normalize('NFKC').replace(/[\s\p{P}]/gu, '').replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
 
+/**
+ * True when a "corrected" sentence sounds different from what was said. With no issue listed, that means
+ * the model quietly fixed something. Only possible for an answer in plain kana, which is how speech arrives.
+ */
+export function soundsDifferent(answer: string, reading: string): boolean {
+  // は/わ, を/お, へ/え and long vowels are written differently by different transcribers.
+  const sound = (s: string) => hiragana(s).replace(/わ/g, 'は').replace(/お/g, 'を').replace(/え/g, 'へ').replace(/ー/g, '');
+  return /^[ぁ-ゖー]+$/.test(hiragana(answer)) && sound(answer) !== sound(reading);
+}
+
 const text = { type: 'string' } as const;
 
 // Short required fields come last in each issue: long free text at the end can cut arrays short.
 export const GRADE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['written', 'meaning', 'conveys_intent', 'issues', 'improved', 'feedback'],
+  required: ['written', 'meaning', 'conveys_intent', 'uses_required_form', 'issues', 'improved', 'feedback'],
   properties: {
     written: text, // only so the model reads kana properly before judging; not kept
     meaning: text,
     conveys_intent: { type: 'boolean' },
+    uses_required_form: { type: 'boolean' },
     issues: {
       type: 'array',
       items: {
@@ -98,14 +117,15 @@ export function gradeInput(r: GradeRequest): string {
     speaking_to: r.audience ? AUDIENCE_NOTE[r.audience] : 'unknown',
     english_meaning: r.prompt,
     reference_answer: r.reference,
+    required_form: r.form,
     answered_by: r.spoken ? 'spoken' : 'typed',
     learner_answer: r.answer,
   });
 }
 
 /** The rating comes from the listed issues, so a grade can never contradict its own explanation. */
-export function ratingFor(grade: Pick<Grade, 'conveys_intent' | 'issues'>): Rating {
+export function ratingFor(grade: Pick<Grade, 'conveys_intent' | 'issues' | 'uses_required_form'>): Rating {
   const real = grade.issues.filter((i) => i.kind !== 'style');
-  if (!grade.conveys_intent || real.some((i) => i.severity === 'major')) return 'again';
+  if (!grade.conveys_intent || grade.uses_required_form === false || real.some((i) => i.severity === 'major')) return 'again';
   return real.length ? 'hard' : 'good';
 }

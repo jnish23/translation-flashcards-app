@@ -2,9 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { sessionCookie } from '../server/auth';
 import { gradeRequest, parseGrade } from '../server/grade';
-import { ratingFor } from '../src/grading';
+import { ratingFor, soundsDifferent } from '../src/grading';
 import type { GradeIssue } from '../src/types';
 import * as login from '../api/login';
+import * as roleplayApi from '../api/roleplay';
+import { parseReview } from '../server/roleplay';
+import { SCENES, type Turn } from '../src/scenes';
 import * as gradeApi from '../api/grade';
 import * as learnApi from '../api/learn';
 import * as backupApi from '../api/backup';
@@ -13,7 +16,7 @@ process.env.APP_PASSCODE = 'correct-horse-battery';
 process.env.ANTHROPIC_API_KEY = 'test-only';
 const post = (body: unknown, cookie = '') => new Request('http://x/api', { method: 'POST', headers: { cookie }, body: typeof body === 'string' ? body : JSON.stringify(body) });
 const session = () => sessionCookie('correct-horse-battery').split(';')[0];
-const g = { meaning: 'm', conveys_intent: true, issues: [] as GradeIssue[], improved: { kanji: 'あ', reading: 'あ', romaji: 'a' }, feedback: 'f' };
+const g = { meaning: 'm', conveys_intent: true, uses_required_form: true, issues: [] as GradeIssue[], improved: { kanji: 'あ', reading: 'あ', romaji: 'a' }, feedback: 'f' };
 const issue = (kind: GradeIssue['kind'], severity: GradeIssue['severity']): GradeIssue => ({ original: 'a', replacement: 'b', explanation: 'c', kind, severity });
 const ask = { prompt: 'Hi', context: '', audience: 'child', reference: 'やあ', answer: 'やあ' };
 
@@ -31,7 +34,7 @@ test('every paid or private endpoint refuses missing, forged, expired and old-pa
   const expired = sessionCookie('correct-horse-battery', Date.now() - 181 * 864e5).split(';')[0];
   process.env.APP_PASSCODE = 'a-new-passcode-entirely';
   const cookies = ['', 'session=', 'session=9999999999999.abc', 'session=9999999999999', old];
-  for (const api of [gradeApi.POST, learnApi.POST, backupApi.POST, backupApi.GET]) for (const c of cookies) assert.equal((await api(post(ask, c))).status, 401);
+  for (const api of [gradeApi.POST, learnApi.POST, roleplayApi.POST, backupApi.POST, backupApi.GET]) for (const c of cookies) assert.equal((await api(post(ask, c))).status, 401);
   process.env.APP_PASSCODE = 'correct-horse-battery';
   assert.equal((await gradeApi.POST(post(ask, expired))).status, 401);
   assert.equal(fetchMock.mock.callCount(), 0);
@@ -88,4 +91,30 @@ test('the rating follows from the issues: style never counts against you', () =>
   assert.equal(ratingFor({ ...g, issues: [issue('error', 'minor')] }), 'hard');
   assert.equal(ratingFor({ ...g, issues: [issue('register', 'major')] }), 'again');
   assert.equal(ratingFor({ ...g, conveys_intent: false }), 'again');
+});
+
+test('role-play: only known scenes, sensible lengths, and the learner speaks last', async (t) => {
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => { throw new Error('called out'); });
+  const me = { who: 'me', text: 'はい', spoken: false };
+  const good = { task: 'reply', scene: SCENES[0].id, turns: [me] };
+  for (const bad of [{ scene: 'nope' }, { turns: 'x' }, { turns: [] }, { turns: Array(30).fill(me) }, { turns: [{ who: 'them', text: 'a' }] }, { turns: [{ ...me, who: 'system' }] }, { turns: [{ ...me, text: 'あ'.repeat(501) }] }, { turns: [null] }, { task: 'other' }]) {
+    assert.equal((await roleplayApi.POST(post({ ...good, ...bad }, session()))).status, 400, JSON.stringify(bad).slice(0, 80));
+  }
+  assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test('role-play review: feedback follows line numbers, and spoken kanji are never the learner\'s fault', () => {
+  const turns: Turn[] = [{ who: 'them', text: 'a', spoken: false }, { who: 'me', text: '暑い', spoken: true }, { who: 'them', text: 'b', spoken: false }, { who: 'me', text: 'はい', spoken: false }];
+  const issue = { original: '暑い', original_reading: 'あつい', replacement: '熱い', replacement_reading: 'あつい', explanation: 'x', kind: 'error', severity: 'minor' };
+  const entry = (line: number, english: string, issues: unknown[] = []) => ({ line, written: 'w', english, issues, improved: { kanji: 'あ', reading: 'あ', romaji: 'a', extra: 1 } });
+  const answer = (list: unknown[]) => JSON.stringify({ turns: list, went_well: 'w', next_time: 'n' });
+  const review = parseReview(answer([entry(4, 'yes'), entry(2, 'hot', [issue])]), turns);
+  assert.deepEqual(review.turns, [{ english: 'hot', issues: [], improved: { kanji: 'あ', reading: 'あ', romaji: 'a' } }, { english: 'yes', issues: [], improved: { kanji: 'あ', reading: 'あ', romaji: 'a' } }]);
+  for (const bad of ['', 'null', '{}', answer([entry(2, 'only one')]), answer([null, entry(2, 'x'), { line: 4 }])]) assert.throws(() => parseReview(bad, turns), /incomplete/);
+});
+
+test('a quiet correction is noticed, but not a different way of writing the same sounds', () => {
+  assert.equal(soundsDifferent('もうたべるてもいいよ', 'もうたべてもいいよ。'), true);
+  assert.equal(soundsDifferent('はい、あるくてごふん', 'はい、あるいてごふん'), true);
+  for (const [said, reading] of [['むすこわふーふしてお', 'むすこはふーふーしてを'], ['ジャケットきて', 'じゃけっときて。'], ['手を洗って', 'てをあらいて']]) assert.equal(soundsDifferent(said, reading), false, said);
 });

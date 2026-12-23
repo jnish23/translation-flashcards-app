@@ -25,6 +25,7 @@ Working copy is on the device in IndexedDB (`src/db.ts`), so practice opens offl
   Empty `kanji` means a note of something I couldn't say: no schedule, and not shown as a phrase, until
   some Japanese is approved. Editing the Japanese by hand sets `source` to `me` and clears the check.
   Deleting sets `deleted`; the record stays, so a restore cannot bring it back.
+  `pattern` names the drill it belongs to, or is null.
 - `Schedule`: FSRS state for one direction of one item, with a count of `reviews`.
 - `Attempt`: append-only review log, including the grader's suggestion and any dispute.
   Never edit or delete attempts.
@@ -57,6 +58,8 @@ deleted. Reading it again is harmless because of the version rules above.
   `settleIssue` in `server/grade.ts` enforces this, because the prompt alone did not.
 - Spoken answers arrive in hiragana without spaces. The grader fills in `written` first, to read them
   properly; `parseGrade` drops it.
+- A drill sends `required_form`. An answer that avoids the form is rated `again`, however natural.
+- `soundsDifferent` catches a correction the model made without listing it. Practice and role-play both show it.
 - Bump `GRADER_VERSION` when the prompt or schema changes. Run `npm run eval:grader`
   after any change to the prompt, schema or model.
 
@@ -70,6 +73,15 @@ deleted. Reading it again is harmless because of the version rules above.
 - Settings has a speech test (`src/speechPairs.ts`) that measures how often transcription corrects
   a deliberate mistake. Repeat it with new sentences if the speech service or its instruction
   changes. Never put a sentence or pattern from the test into that instruction.
+
+## Study
+- `src/patterns.ts`: the drills. Item ids come from the pattern id and the position, so never rename an id or reorder
+  examples; add new ones at the end. Changed wording does not reach cards already added.
+- `src/scenes.ts` and `server/roleplay.ts`: role-play. The server keeps nothing: the app sends the scene id and the
+  conversation each time. Replies must never correct the learner; the review at the end does.
+- The review uses the grader's rules (`JUDGING`) and `settleIssue`. Run `npm run eval:roleplay` after changing either prompt.
+- `src/AnswerInput.tsx` and `src/useAnswer.ts` are the speak-or-type box, shared with Practice.
+- Study stays mounted, like Practice, so a conversation survives a tab change.
 
 ## Japanese content
 Wrong Japanese is the biggest risk. Everything a model writes starts unverified and is

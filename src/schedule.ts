@@ -57,8 +57,8 @@ export function buildQueue(items: Item[], schedules: Schedule[], attempts: Attem
   const today = midnight(now).getTime();
   const done = attempts.filter((a) => a.scheduled && new Date(a.at).getTime() >= today);
   const seen = attemptedToday(attempts, now); // one direction would give away the other
-  const source = new Map(items.map((i) => [i.id, i.source]));
-  const open = schedules.filter((s) => source.has(s.item_id) && !seen.has(s.item_id) && new Date(s.due_date) <= now);
+  const starter = new Map(items.map((i) => [i.id, i.source === 'starter' && !i.pattern]));
+  const open = schedules.filter((s) => starter.has(s.item_id) && !seen.has(s.item_id) && new Date(s.due_date) <= now);
   const oncePerItem = (s: Schedule) => !seen.has(s.item_id) && !!seen.add(s.item_id);
 
   const room = Math.max(0, DAILY_CAP + extra - done.length);
@@ -71,8 +71,8 @@ export function buildQueue(items: Item[], schedules: Schedule[], attempts: Attem
   const newLeft = Math.max(0, NEW_PER_DAY + extra - done.filter((a) => a.was_new).length);
   const fresh = open
     .filter((s) => !s.last_review)
-    // Phrases you saved yourself come before the starter set.
-    .sort((a, b) => Number(source.get(a.item_id) === 'starter') - Number(source.get(b.item_id) === 'starter')
+    // Phrases and drills you chose yourself come before the starter set.
+    .sort((a, b) => Number(starter.get(a.item_id)) - Number(starter.get(b.item_id))
       || a.created_at.localeCompare(b.created_at))
     .filter(oncePerItem);
   return [...due, ...fresh.slice(0, Math.min(newLeft, room - due.length))];
@@ -87,7 +87,7 @@ export function migrateCards(cards: LegacyCard[]): { items: Item[]; schedules: S
     let item = items.get(key);
     if (!item) {
       const { id, prompt, context, kanji, reading, romaji, register, nuance, created_at } = c;
-      item = { id, prompt, context, kanji, reading, romaji, register, nuance, created_at, audience: null, source: 'ai', source_model: null, verified_by: null, verified_at: null, updated_at: created_at, deleted: false };
+      item = { id, prompt, context, kanji, reading, romaji, register, nuance, created_at, audience: null, source: 'ai', source_model: null, pattern: null, verified_by: null, verified_at: null, updated_at: created_at, deleted: false };
       items.set(key, item);
     }
     const reviewed = c.interval > 0;

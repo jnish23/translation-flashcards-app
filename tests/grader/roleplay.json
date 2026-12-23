@@ -1,0 +1,8 @@
+[
+  {"scene": "dinner", "lines": [{"me": "ひとくちだけたべてみよう", "mistake": false}, {"them": "やだ〜。あちちだもん。"}, {"me": "じゃあ、いっしょにふーふーするよう", "mistake": true}, {"them": "ふーふー！"}, {"me": "そうそう、じょうずだったね。もうたべるてもいいよ", "mistake": true}]},
+  {"scene": "sandbox", "lines": [{"me": "にさいです。おたくのおこさんは？", "mistake": false}, {"them": "うちは三歳です。よくこの公園に来るんですか？"}, {"me": "うん、まいしゅうくるよ", "mistake": true}, {"them": "そうなんですね。お近くなんですか？"}, {"me": "はい、あるくてごふんぐらいです", "mistake": true}]},
+  {"scene": "plans", "lines": [{"me": "ひさしぶり！どようびのごごはあいてるよ", "mistake": false}, {"them": "いいね！どこ行く？"}, {"me": "こうえんはどう？こどもをあそべるから", "mistake": true}, {"them": "いいよ！何時にする？"}, {"me": "にじはどうですか", "mistake": true}]},
+  {"scene": "bedtime", "lines": [{"me": "もうおそいから、ねるようね", "mistake": true}, {"them": "もういっかい！"}, {"me": "じゃあ、あといっさつだけよみよう", "mistake": true}, {"them": "やったー！"}, {"me": "よみおわったね。でんきけすよ。おやすみ", "mistake": false}]},
+  {"scene": "contacts", "lines": [{"me": "はい、とてもたのしいでした", "mistake": true}, {"them": "また会えたらうれしいです。"}, {"me": "よかったら、こんどいっしょにあそびませんか", "mistake": false}, {"them": "ぜひ！平日なら大丈夫ですよ。"}, {"me": "すいようびはどうですか", "mistake": false}]},
+  {"scene": "park", "lines": [{"me": "もうごはんのじかんだから、かえろうね", "mistake": false}, {"them": "やだ！すべりだい！"}, {"me": "じゃあ、あとさんかいすべったら、おしまいだよ", "mistake": false}, {"them": "うん！"}, {"me": "はやいかえって、おふろにはいろう", "mistake": true}]}
+]

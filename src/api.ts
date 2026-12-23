@@ -1,6 +1,7 @@
 import type { Collection } from './backup.js';
 import { EMPTY, parseCollection } from './backup.js';
-import type { Grade, GradeRequest, LearningRequest, LearningResult } from './types.js';
+import type { Reply, Turn } from './scenes.js';
+import type { Grade, GradeRequest, LearningRequest, LearningResult, RoleplayReview } from './types.js';
 
 export class ApiError extends Error {
   status: number;
@@ -41,6 +42,9 @@ export async function transcribe(clip: Blob): Promise<string> {
   if (!text) throw new ApiError(204, 'Nothing was heard. Try again a little closer to the phone.');
   return text;
 }
+
+export const roleplayReply = (scene: string, turns: Turn[]) => call<Reply>('roleplay', { task: 'reply', scene, turns }, 30);
+export const roleplayReview = (scene: string, turns: Turn[]) => call<RoleplayReview>('roleplay', { task: 'review', scene, turns });
 
 export const learn = (request: LearningRequest) => call<{ result: LearningResult; model: string }>('learn', request);
 

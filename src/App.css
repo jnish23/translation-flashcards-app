@@ -827,3 +827,22 @@ button:focus-visible, a:focus-visible, input:focus-visible, .import-label:focus-
 .note { border:1px solid var(--border); border-radius:12px; padding:14px; background:var(--bg); }
 .edit-form { display:flex; flex-direction:column; gap:10px; margin:10px 0; }
 .edit-form .export-btn { align-self:flex-start; }
+.phrase ol, .form-hint ol { padding-left:20px; line-height:1.7; margin:6px 0; }
+.examples { list-style:none; padding:0; margin:12px 0; display:grid; gap:12px; }
+.examples li { display:grid; gap:2px; }
+.examples li > span:first-child { color:var(--text-h); font-weight:600; }
+.form-hint { margin-top:12px; line-height:1.6; }
+.form-hint summary { cursor:pointer; min-height:44px; display:flex; align-items:center; gap:6px; color:var(--accent); font-weight:600; }
+
+/* Role-play */
+.roleplay { display:flex; flex-direction:column; gap:14px; line-height:1.6; }
+.roleplay h2 { font-size:1.2rem; margin:0; }
+.roleplay > .export-btn { align-self:flex-start; }
+.bubbles { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:12px; }
+.bubble { max-width:88%; padding:12px 16px; border-radius:16px; background:var(--code-bg); overflow-wrap:anywhere; }
+.bubble > p:first-child { font-size:1.15rem; color:var(--text-h); }
+.bubble--me { align-self:flex-end; background:var(--accent-bg); }
+.bubble__btn { float:right; min-width:44px; min-height:44px; border:0; background:none; color:var(--accent); cursor:pointer; }
+.bubble summary { cursor:pointer; min-height:44px; display:flex; align-items:center; font-size:.88rem; }
+.bubble__review { margin-top:10px; padding-top:10px; border-top:1px solid var(--border); display:grid; gap:8px; }
+.bubble__review .export-btn { justify-self:start; }

@@ -83,5 +83,18 @@
   {"id": "s29", "item": "c-onebook", "answer": "もういっさつよんだらねようね", "spoken": true, "allow": ["good"], "why": "kana transcript, as Practice sends it"},
   {"id": "s30", "item": "s-slow", "answer": "にほんごはまだべんきょうちゅうなのでもうすこしゆっくりはなしてもらえますか", "spoken": true, "allow": ["good"], "why": "kana transcript, as Practice sends it"},
   {"id": "s31", "item": "c-hand", "answer": "くるまくるからおててつなごう", "spoken": true, "allow": ["good"], "why": "kana transcript, as Practice sends it"},
-  {"id": "s32", "item": "s-play", "answer": "こんどよかったらいっしょにあそびましょう", "spoken": true, "allow": ["good"], "why": "kana transcript, as Practice sends it"}
+  {"id": "s32", "item": "s-play", "answer": "こんどよかったらいっしょにあそびましょう", "spoken": true, "allow": ["good"], "why": "kana transcript, as Practice sends it"},
+  {"id": "d01", "item": "pattern-tara-1", "answer": "手を洗ってから、おやつ食べようね", "allow": ["again"], "why": "natural, but not たら"},
+  {"id": "d02", "item": "pattern-tara-1", "answer": "てをあらったらおやつたべよう", "spoken": true, "allow": ["good"], "why": "form used"},
+  {"id": "d03", "item": "pattern-tara-3", "answer": "着くたら連絡してね", "allow": ["hard", "again"], "why": "form attempted, built wrongly"},
+  {"id": "d04", "item": "pattern-naide-2", "answer": "お店で走っちゃだめだよ", "allow": ["again"], "why": "natural, but not ないで"},
+  {"id": "d05", "item": "pattern-naide-1", "answer": "ごはんなげないで", "spoken": true, "allow": ["good"], "why": "form used"},
+  {"id": "d06", "item": "pattern-nakya-1", "answer": "もう帰らないといけないね", "allow": ["again"], "why": "natural, but not なきゃ"},
+  {"id": "d07", "item": "pattern-nakya-2", "answer": "てをあらわなくちゃね", "spoken": true, "allow": ["again", "good"], "why": "なくちゃ is a sister form: either is defensible"},
+  {"id": "d08", "item": "pattern-sou-4", "answer": "あめがふりそう", "spoken": true, "allow": ["good"], "why": "form used"},
+  {"id": "d09", "item": "pattern-sou-1", "answer": "おいしいそうだね", "allow": ["hard", "again"], "why": "hearsay form, a classic mistake"},
+  {"id": "d10", "item": "pattern-eru-3", "answer": "どようびこれる", "spoken": true, "allow": ["good"], "why": "来れる is accepted in speech"},
+  {"id": "d11", "item": "pattern-takoto-2", "answer": "なっとうたべることある", "spoken": true, "allow": ["hard", "again"], "why": "dictionary form changes the meaning"},
+  {"id": "d12", "item": "pattern-r-wait-3", "answer": "ちょっと待ってて", "allow": ["hard", "again"], "why": "plain form to a stranger"},
+  {"id": "d13", "item": "pattern-r-sorry-3", "answer": "すみません、痛くなかったですか？", "allow": ["good"], "why": "no form is required in tone drills"}
 ]

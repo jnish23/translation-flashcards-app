@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BookOpen, Bookmark, Languages, Settings as SettingsIcon } from 'lucide-react';
+import { BookOpen, Bookmark, Blocks, Languages, Settings as SettingsIcon } from 'lucide-react';
 import { backUpOnline, markChanged, needsBackup } from './api';
 import type { Collection } from './backup';
 import { LEGACY_KEY, LEGACY_SAVED_KEY, load, openCollection, save } from './db';
@@ -9,11 +9,13 @@ import { Phrases } from './Phrases';
 import { Practice } from './Practice';
 import { buildQueue } from './schedule';
 import { Settings } from './Settings';
+import { Study } from './Study';
 import './App.css';
 
 const VIEWS = [
   ['practice', 'Practice', 'A little practice', BookOpen],
   ['translate', 'Translate', 'Find your words', Languages],
+  ['study', 'Study', 'Talk and drill', Blocks],
   ['phrases', 'Phrases', 'Words to keep', Bookmark],
   ['settings', 'Settings', 'Make it yours', SettingsIcon],
 ] as const;
@@ -90,8 +92,9 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
             <button className="export-btn" onClick={() => void keepOldData().catch(() => setError('The file was not saved. Try again.'))}>Save old data</button>
           </div>
         )}
-        {/* Stays mounted, so looking something up does not lose an answer or a second try. */}
+        {/* These two stay mounted, so looking something up does not lose an answer or a conversation. */}
         <div hidden={view !== 'practice'}><Practice key={restores} data={live} commit={commit} onFinished={backUp} /></div>
+        <div hidden={view !== 'study'}><Study data={data} commit={commit} /></div>
         {view === 'translate' && <Learn data={live} notes={notes} commit={commit} />}
         {view === 'phrases' && <Phrases data={{ ...live, items: live.items.filter((i) => i.kanji) }} commit={commit} />}
         {view === 'settings' && <Settings data={data} commit={commit} onRestored={() => setRestores((n) => n + 1)} />}
