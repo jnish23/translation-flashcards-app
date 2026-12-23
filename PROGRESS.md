@@ -46,10 +46,12 @@ One run each. The expected grades were written by a model and have not been chec
 - Particles: 10 of 12 survived. Lost: お風呂を, and 日本語を (the particle vanished).
 - Verb and adjective forms, and similar: 8 of 18 survived. All four wrong て or たら forms were fixed.
 - The learner redid a few until the mistake showed, so the true figure is lower.
+- `gemini-3.5-flash-lite`, writing by ear, on the same recordings: 18 mistakes kept, 7 corrected, 5 unclear, so 23 of 30 at best. That misses the bar of 27. It also garbled at least 3 correct sentences (はいいてください, ておらってください, さんにんにます). Not used.
+- `gemini-helium`: running on the free tier, slowly and with repeated stops. No result yet.
 - Whichever transcriber wins needs a fresh set of sentences to confirm it, since this set chose it.
 
 ## Not verified yet
-- Whether `gemini-helium` or `gemini-3.5-flash-lite`, told to write sounds in hiragana, keep more mistakes. Flash-Lite works on the free tier. Helium timed out at its default "high" thinking, so both now use "minimal"; that is not yet confirmed to fix it. Their free limits are not published.
+- Whether `gemini-helium`, told to write sounds in hiragana, keeps more mistakes, and whether it answers fast and often enough for Practice. Google does not say that a normal paid account gets fewer 503 (overloaded) errors. Its dearer "priority" tier is served first ($2.70 in, $13.50 out per million tokens, against $1.50 and $7.50). Billing raises the request limits, usually needs $5 up front, and stops Google using the recordings.
 - `npm run eval:grader` against the real API.
 - Neon: the SQL has only run against a stand-in. After the first deployment, back up, then restore in a private window.
 - Romaji conversion on a real phone keyboard. Android was only simulated.
@@ -65,7 +67,7 @@ One run each. The expected grades were written by a model and have not been chec
 - `npm audit` lists 9 advisories in development tools (the Capacitor and Xcode chain). None ship in the app.
 
 ## Next
-- Run both other transcribers on the saved recordings (Settings, Speech test) and note the results here.
+- Finish the Helium run on the saved recordings (Settings, Speech test) and note the result here. If it misses the bar too, compare a service outside Gemini (ask first).
 - Then choose one for Practice, and confirm it on new sentences.
 - Run `npm run eval:grader` with a real key.
 - Then milestone 3.

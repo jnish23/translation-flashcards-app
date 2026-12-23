@@ -107,7 +107,7 @@ const LIMIT_WAIT = 60_000;
 
 function RivalTest({ rival }: { rival: Rival }) {
   const [results, setResults] = useState(() => saved(rivalKey(rival)));
-  const [state, setState] = useState<'idle' | 'running' | 'waiting' | 'finished'>('idle');
+  const [state, setState] = useState<'idle' | 'running' | 'waiting' | 'retrying' | 'finished'>('idle');
   const [note, setNote] = useState('');
   const mounted = useRef(true);
   const done = CLIPS.filter((c) => results[c.id]).length;
@@ -128,6 +128,8 @@ function RivalTest({ rival }: { rival: Rival }) {
     const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
     let missing = 0;
     let failures = 0; // in a row, on the same clip
+    // A phone that goes to sleep stops the run. Not every browser can stay awake, and the test works without it.
+    const awake = await navigator.wakeLock?.request('screen').catch(() => null);
     try {
       const clips = await savedClips();
       for (const c of CLIPS) {
@@ -139,9 +141,9 @@ function RivalTest({ rival }: { rival: Rival }) {
             transcript = await transcribe(await file.blob(), rival);
           } catch (err) {
             const status = err instanceof ApiError ? err.status : 0;
-            if ([0, 429, 502].includes(status) && ++failures < 3) { // no connection, over the limit, or no usable reply
-              if (status === 429) setState('waiting');
-              await pause(status === 429 ? LIMIT_WAIT : PACE);
+            if ([0, 429, 502].includes(status) && ++failures < 6) { // no connection, over the limit, or no usable reply
+              setState(status === 429 ? 'waiting' : 'retrying');
+              await pause(status === 429 ? LIMIT_WAIT : PACE * 2 ** (failures - 1)); // an overloaded service needs longer each time
               setState('running');
               continue;
             }
@@ -158,6 +160,8 @@ function RivalTest({ rival }: { rival: Rival }) {
     } catch (err) {
       setNote((err as Error).message);
       setState('idle');
+    } finally {
+      void awake?.release();
     }
   }
 
@@ -167,8 +171,9 @@ function RivalTest({ rival }: { rival: Rival }) {
       <h4>{RIVALS[rival]}</h4>
       {note && <p className="record-error" role="alert">{note}</p>}
       {finished ? <SpeechResult results={results} keep={keep} restart={() => { keep({}); setState('idle'); }} /> : (
-        <button className="export-btn" disabled={state === 'running' || state === 'waiting'} onClick={() => void run()}>
+        <button className="export-btn" disabled={state !== 'idle' && state !== 'finished'} onClick={() => void run()}>
           {state === 'waiting' ? `Waiting a minute for the free limit (${done} of ${CLIPS.length})`
+            : state === 'retrying' ? `The service is not answering, trying again (${done} of ${CLIPS.length})`
             : state === 'running' ? `Listening to your recordings (${done} of ${CLIPS.length})`
             : `${done ? 'Carry on with' : 'Try'} ${RIVALS[rival]}${done ? ` (${done} of ${CLIPS.length})` : ''}`}
         </button>
