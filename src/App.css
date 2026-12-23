@@ -899,3 +899,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, .import-label:focus-
 .form-name { font-size:1.4rem; color:var(--text-h); }
 .all-forms { margin-top:28px; }
 @media (prefers-color-scheme:dark) { .choices .choice--right { border-color:#7fd8ad; color:#7fd8ad; } }
+.situation { margin-top:20px; }
+.situation summary { font-weight:600; color:var(--text-h); }
+.situation .edit-form .translate-btn { align-self:stretch; }

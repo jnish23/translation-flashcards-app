@@ -6,9 +6,11 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 1. **Typed practice you can trust**: built on branch `milestone-1-typed-practice`. The Vercel preview works: sign-in and a practice session were done there on 2026-12-22. Not in production yet.
 2. **Speaking**: built on the same branch. Recording, transcription and grading work on the learner's Android phone (2026-12-22). The first transcriber failed the 90% bar; `gemini-helium` passed and replaced it (below). A second set of sentences confirmed it, with a caveat noted below.
 3. **"I couldn't say it"**: built 2026-12-22, on the preview. In Translate, "Save for later" keeps a note offline; "Find the Japanese" looks it up, and saving an option turns the note into a card. Phrases can send 15 unverified sentences at a time to someone, and the Japanese can be corrected there. The home-screen icon has a long-press shortcut. Not yet tried on a phone.
-4. **Grammar and register drills**: built 2026-12-22, on the preview. Extended the same day, not pushed yet: 22 grammar forms taught one at a time (see "Grammar path"), and 4 "same message, different listener" sets, 100 sentences in all. Any of them can also be added by hand. A grammar drill has to be answered with its form: another natural answer is praised, then asked for again.
+4. **Grammar and register drills**: built 2026-12-22, on the preview. Extended the same day: 22 grammar forms taught one at a time (see "Grammar path"), and 4 "same message, different listener" sets, 100 sentences in all. Any of them can also be added by hand. A grammar drill has to be answered with its form: another natural answer is praised, then asked for again.
 5. **Role-play**: built 2026-12-22, on the preview. Six scenes in Study (three with a toddler, two with another parent, one with a friend). Nothing is corrected until the end, then each line is reviewed and can be saved as a card. Conversations are not saved.
-6. **Kanji and vocabulary**: built 2026-12-22, on the preview. Reworked the same day after the learner's feedback, not pushed yet: every card says Radical, Kanji or Vocabulary, in its own colour; there is everyday vocabulary beyond the learner's own phrases; and readings are typed. See "Kanji".
+6. **Kanji and vocabulary**: built 2026-12-22, on the preview. Reworked the same day after the learner's feedback: every card says Radical, Kanji or Vocabulary, in its own colour; there is everyday vocabulary beyond the learner's own phrases; and readings are typed. See "Kanji".
+
+**Second round, 2026-12-23** (built, not pushed): the learner found the grammar overwhelming and asked for up to ten improvements. See "Second round" below.
 
 ## Decisions
 - 2026-12-22: Partial rebuild approved. Kept React, Vite, the PWA and Vercel. Replaced storage, scheduling and the browser-held API keys.
@@ -85,7 +87,8 @@ Notes on `gemini-transcribe-1`: 18 of 30 deliberate mistakes survived (60%). Non
 ## Not verified yet
 - Whether Helium answers fast and often enough for daily practice. The server retries a 5xx reply three times within 25 seconds. Google does not say that a normal paid account gets fewer 503 (overloaded) errors; its "priority" tier is served first, for about 1.8 times the price.
 - `npm run eval:grader` and `npm run eval:roleplay` against the real API. Role-play has only run in the browser tests with made-up replies, and through subagents.
-- Neon: the SQL has only run against a stand-in. After the first deployment, back up, then restore in a private window.
+- Neon and sync: the SQL has never run against the real Neon. To check: practise on the phone, open the app on a laptop at the same address, and see the same cards and counts.
+- Situations ("Get ready for something coming up"): the prompts have never run through the real API.
 - Romaji conversion on a real phone keyboard. Android was only simulated.
 - All 40 starter sentences: reviewed by models only.
 
@@ -95,31 +98,56 @@ Notes on `gemini-transcribe-1`: 18 of 30 deliberate mistakes survived (60%). Non
 - API keys saved in the browser by the old version are still there, unused. Remove them once the server route works.
 
 ## Known limits
-- If a card is practised on two devices before they sync, only the schedule with more reviews is kept. All attempts are kept.
+- If the same card is practised on two devices before they sync, the schedule with more reviews is kept, or the later one if equal. So an Again on one can be replaced by a later Good on the other. All attempts are kept.
+- Editing a phrase on a device that has not caught up replaces an earlier edit from another device, because the whole phrase is saved. The replaced version stays in Neon, but no screen shows it.
+- Each web address keeps its own data in the browser. The preview and production only share through the online backup, and only if they use the same database.
 - `npm audit` lists 9 advisories in development tools (the Capacitor and Xcode chain). None ship in the app.
 
 ## Waiting for the learner
 To approve:
 - `npm run eval:grader` and `npm run eval:roleplay`: 124 and 6 calls to Claude, paid from the API credit.
-- Pushing the grammar path and the kanji rework to the preview.
+- Pushing the second round to the preview.
 - Production, after the checks under "Before the first deployment".
 
 To try on the phone, on the preview:
 1. Practice by voice: how long transcription takes, and any errors.
 2. Translate, "Save for later", then "Find the Japanese". Long-press the home-screen icon for the shortcut (it may need reinstalling).
 3. Phrases: send some sentences to someone to check, and correct one by hand.
-4. Practice: the grammar lesson at the start. Try "Now let me say one", and answer one without using the form. Is one or two new forms a week the right pace?
+4. Practice: the new grammar lesson. Does it feel lighter, and is a new form about every two days right? Does fixing a mistake aloud before seeing the answer help, or slow you down?
 5. Study: a role-play by voice. Does the reply come fast enough, does it sound like a toddler or a parent, and is the review fair?
 6. Study, Kanji: mark the kanji you know, then try a few days of it. Are the three kinds of card clear, does typing the reading help, and is 5 new a day right?
 
 Japanese for a person to check: 40 starter sentences, 100 drill sentences and their notes (`src/patterns.ts`), 6 role-play openers (`src/scenes.ts`), the readings and meanings in the kanji stories (`src/stories.ts`), and the message that asks someone to check (`askText` in `src/exportAnki.ts`).
 
-## Grammar path (2026-12-22)
-- Practice opens with a lesson when a form is due: meaning, how to build it, two examples. Then the learner says a sentence the lesson did not show. "I know this already" skips to the next form, with one check in a month. "Not today" puts it off until tomorrow.
-- The next form comes once more than half of the newest one's sentences are remembered on a later day (3 days of FSRS stability, as for kanji), and only when today's 5 new and 25 in all have room for all its sentences. A lapse in an older form does not hold it up.
-- Order: ないで, てもいい, ちゃだめ, よう, てから, たら, なきゃ, てみる, てくれる, ちゃう, すぎる, そう, える, ようになる, たことがある, ほうがいい, ておく, ながら, みたい, ば, のに, させる. It is a judgement: useful with a toddler first, and each form after the shapes it is built from. No study was found to base it on.
-- Simulated: with 8 in 10 right, a form every 3 to 4 days and all 22 in about 11 weeks. With 65% right it slows down by itself, because reviews fill the day.
-- Not built: choosing the next form from the mistakes made. It needs a few weeks of real answers first.
+## Grammar path (2026-12-22, reworked 2026-12-23)
+- Practice opens with one form at most, chosen by the app. First the learner tries a sentence with it. Right: the form is known, there is no lesson, and it is checked in a month (two such forms a day at most). Otherwise: guess what a sentence means, see how it is built, change three words, say a new sentence. The other sentences follow over the next days and become review.
+- A new form waits while 3 are being learned, or when more than 14 reviews are due or done that day, or when its sentences do not fit in the day. A form is learned when more than half its sentences are remembered on a later day (3 days of FSRS stability).
+- A form skipped as known gets its lesson if it is forgotten later. A form missed in the last two days can open a day as a short refresher (simulated: a quarter of days at 85% right, three quarters at 75%).
+- Study shows the next form, those being learned, and a folded list of all. Any form can be started by hand.
+- Order: ないで, てもいい, ちゃだめ, よう, てから, たら, なきゃ, てみる, てくれる, ちゃう, すぎる, そう, える, ようになる, たことがある, ほうがいい, ておく, ながら, みたい, ば, のに, させる, with a tone set (same message, different listener) after every third form until the four run out. It is a judgement, not from a study.
+- Pace, simulated on the real code over 60 days with none known beforehand (forms and sets started by day 14, 30, 60): 65% right 4, 4, 5; 80% right 7, 13, 23; 90% right 8, 17, 26. Cards a day from day 15: 23, 17, 13. At 65% reviews fill the day and new forms almost stop; "Do it now anyway" is the way round it. No study was found that gives a number of new forms a day.
+- Not built: choosing the form from the kinds of mistakes made. It needs a few weeks of real answers.
+
+## Second round (2026-12-23)
+Ideas were argued with one independent AI reviewer (agreed in round 2), and the code reviewed by another. Two more checked the Japanese and the sync. Built:
+1. Grammar as a short interactive lesson chosen by the app (above).
+2. The learner's own new phrases come first each day, ahead of the starter set.
+3. Tone sets are part of the path, so register gets practised without choosing it.
+4. After a mistake: one chance to fix it aloud, with the place marked, before the answer is shown (5 a session at most). The result screen shows the main fix, and the rest under "More".
+5. "Give me a hint": the first sounds, never more than a third of the answer. The rating is then Hard at best.
+6. Role-play: replies are heard before they are read, the forms being learned are suggested, and "Try this scene again" brings up to two corrections along.
+7. "Get ready for something coming up" in Translate: sentences for a situation such as the dentist. A second model call can only reject. Up to 3 are kept, unverified.
+8. Devices sync by themselves when the app opens, and after each answer.
+9. "Say this for real today" at the end, and a question about it the next day.
+10. One suggested next step when practice is done: kanji on days with new grammar, otherwise a role-play.
+
+Also: "Hear it" in Translate and Phrases, minutes left in Practice, and sentences to be checked are sent in the order they will be needed.
+Dropped after review: sorting mistakes into categories (too little data), role-play scenes written by the learner, and hiding the form's name.
+Built all at once at the learner's request; the reviewer would have paused for a trial after the first few.
+
+## Android
+- Use the installed web app: Chrome on Android installs it as a real app, and it uses the same address and sync as the website.
+- If a Play Store listing or an APK is wanted later, wrap the same site in a Trusted Web Activity. The Capacitor wrapper in `android/` is the poorer route: separate storage, no route to `/api`, no speech voice in its WebView. It only pays off for a widget or reminders that work offline.
 
 ## Kanji (milestone 6, 2026-12-22)
 - Data: KANJIDIC2 and JMdict through jmdict-simplified 3.6.2+20261221203755, and KanjiVG r20260714, downloaded with the learner's permission. Their checksums matched GitHub's. Sources, licences and how to update: `src/data/README.md`. The app shows the credits under Study, Kanji.

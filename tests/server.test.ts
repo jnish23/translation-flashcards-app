@@ -10,6 +10,7 @@ import { parseReview } from '../server/roleplay';
 import { SCENES, type Turn } from '../src/scenes';
 import * as gradeApi from '../api/grade';
 import * as learnApi from '../api/learn';
+import * as situationApi from '../api/situation';
 import * as backupApi from '../api/backup';
 
 process.env.APP_PASSCODE = 'correct-horse-battery';
@@ -34,7 +35,7 @@ test('every paid or private endpoint refuses missing, forged, expired and old-pa
   const expired = sessionCookie('correct-horse-battery', Date.now() - 181 * 864e5).split(';')[0];
   process.env.APP_PASSCODE = 'a-new-passcode-entirely';
   const cookies = ['', 'session=', 'session=9999999999999.abc', 'session=9999999999999', old];
-  for (const api of [gradeApi.POST, learnApi.POST, roleplayApi.POST, backupApi.POST, backupApi.GET]) for (const c of cookies) assert.equal((await api(post(ask, c))).status, 401);
+  for (const api of [gradeApi.POST, learnApi.POST, roleplayApi.POST, situationApi.POST, backupApi.POST, backupApi.GET]) for (const c of cookies) assert.equal((await api(post(ask, c))).status, 401);
   process.env.APP_PASSCODE = 'correct-horse-battery';
   assert.equal((await gradeApi.POST(post(ask, expired))).status, 401);
   assert.equal(fetchMock.mock.callCount(), 0);
@@ -117,4 +118,24 @@ test('a quiet correction is noticed, but not a different way of writing the same
   assert.equal(soundsDifferent('もうたべるてもいいよ', 'もうたべてもいいよ。'), true);
   assert.equal(soundsDifferent('はい、あるくてごふん', 'はい、あるいてごふん'), true);
   for (const [said, reading] of [['むすこわふーふしてお', 'むすこはふーふーしてを'], ['ジャケットきて', 'じゃけっときて。'], ['手を洗って', 'てをあらいて']]) assert.equal(soundsDifferent(said, reading), false, said);
+});
+
+test('sentences for a situation: only those a second pass accepts, and none that were not checked', async (t) => {
+  const line = (n: number, o = {}) => ({ english: `e${n}`, moment: 'm', kanji: `予約${n}`, reading: 'よやく', romaji: 'yoyaku', note: 'n', ...o });
+  const answers: unknown[] = [];
+  const sent: { system: string; messages: { content: string }[] }[] = [];
+  t.mock.method(globalThis, 'fetch', async (_: string, init: RequestInit) => { sent.push(JSON.parse(init.body as string)); return claude(JSON.stringify(answers.shift()))(); });
+  const ask = async (sentences: unknown, checks: unknown) => { answers.splice(0, 9, { sentences }, { checks }); return situationApi.POST(post({ about: 'the dentist', audience: 'stranger' }, session())); };
+  const ok = (number: number, value: unknown = true) => ({ number, problem: 'none', ok: value });
+
+  const good = await ask([line(1), line(2), line(3, { reading: '予やく' }), line(4), line(5)], [ok(1), ok(2, false), ok(4), ok(4, false)]);
+  assert.deepEqual((await good.json()).sentences.map((s: { english: string }) => s.english), ['e1']); // 3 has kanji in its reading, so 5 is number 4
+  assert.ok(sent[1].messages[0].content.includes('予約1') && !sent[1].messages[0].content.includes('予やく'));
+  assert.deepEqual((await (await ask([line(1)], [ok(1, 'yes')])).json()).sentences, []);
+  t.mock.method(console, 'error', () => {});
+  assert.equal((await ask([line(1)], 'fine')).status, 502);
+  assert.equal((await ask([], [])).status, 502);
+  const calls = sent.length;
+  for (const bad of [{ about: '', audience: 'child' }, { about: 'x'.repeat(301), audience: 'child' }, { about: 'x', audience: 'boss' }, { about: 'x', audience: 'toString' }, { about: 'x' }]) assert.equal((await situationApi.POST(post(bad, session()))).status, 400);
+  assert.equal(sent.length, calls);
 });

@@ -2,7 +2,7 @@ import type { Collection } from './backup.js';
 import { EMPTY, parseCollection, readableOnly } from './backup.js';
 import { PULLED_KEY } from './db.js';
 import type { Reply, Turn } from './scenes.js';
-import type { Grade, GradeRequest, LearningRequest, LearningResult, RoleplayReview } from './types.js';
+import type { Audience, Grade, GradeRequest, LearningRequest, LearningResult, RoleplayReview, Suggestion } from './types.js';
 
 export class ApiError extends Error {
   status: number;
@@ -48,6 +48,8 @@ export const roleplayReply = (scene: string, turns: Turn[]) => call<Reply>('role
 export const roleplayReview = (scene: string, turns: Turn[]) => call<RoleplayReview>('roleplay', { task: 'review', scene, turns });
 
 export const learn = (request: LearningRequest) => call<{ result: LearningResult; model: string }>('learn', request);
+
+export const situation = (about: string, audience: Audience) => call<{ sentences: Suggestion[]; model: string }>('situation', { about, audience });
 
 const LAST_BACKUP = 'lastOnlineBackup';
 const ATTEMPTS_SENT = 'attemptsSentUpTo';

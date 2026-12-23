@@ -35,8 +35,13 @@ Working copy is on the device in IndexedDB (`src/db.ts`), so practice opens offl
 be added there too. When two copies of a record differ, `VERSION` in that file decides: the
 latest edit of an item, and the schedule with more reviews behind it.
 
-After each session, and on opening the app, a copy goes to Neon (`server/backup.ts`): one
-append-only table, `records`, with a row per version of each record.
+Sync goes through Neon (`server/backup.ts`): one append-only table, `records`, with a row per version of each record.
+`App.tsx` pulls what is new on opening and on returning, then sends. Each answer is also sent by itself. `merge` in `src/db.ts`
+compares and writes in one transaction. A record a pull cannot read is skipped and asked for again; an import refuses it. `save` never replaces a schedule with a shorter one.
+A pull rebuilds the Practice session only if the learner has not touched it.
+
+Built-in cards (starter, drills, kanji) have fixed ids and an `updated_at` of 1970, so any real edit is newer. A schedule's id
+follows its item. Keep both, or two devices end up with doubles.
 
 The version 1 deck in `localStorage.flashcards` is read on every open and never written or
 deleted. Reading it again is harmless because of the version rules above.
@@ -47,6 +52,7 @@ deleted. Reading it again is harmless because of the version rules above.
 - 25 a day, 5 of them new. Nothing new is added while more reviews are due than fit.
 - Only the first attempt of the day moves the schedule. A failed one repeats once as practice.
 - One direction per item per day, so a card cannot give away its pair.
+- The learner's own newest phrase is first among each day's new cards.
 - The Practice screen stays mounted while other tabs are open, and starts a new session when
   the date changes.
 
@@ -61,6 +67,7 @@ deleted. Reading it again is harmless because of the version rules above.
   properly; `parseGrade` drops it.
 - A drill sends `required_form`. An answer that avoids the form is rated `again`, however natural.
 - `soundsDifferent` catches a correction the model made without listing it. Practice and role-play both show it.
+- `src/Card.tsx` is one card from question to rating, shared by Practice and Lesson. After an error it offers one try at fixing it before showing the answer. A hint caps the rating at Hard.
 - Bump `GRADER_VERSION` when the prompt or schema changes. Run `npm run eval:grader`
   after any change to the prompt, schema or model.
 
@@ -78,7 +85,10 @@ deleted. Reading it again is harmless because of the version rules above.
 ## Study
 - `src/patterns.ts`: the drills. Item ids come from the pattern id and the position, so never rename an id or reorder
   examples; add new ones at the end. Changed wording does not reach cards already added. The order of the forms is the
-  grammar path: `formForToday` decides when Practice opens with the next lesson. A drill's new sentences come before other new cards.
+  grammar path, `PATH`, with the tone sets woven in. `formForToday` decides whether Practice opens with a form (limits: `MAX_LEARNING`, `MAX_DUE`), `formToRefresh` whether with a refresher.
+  `make` holds the words to change in a lesson, `wrong` the false meanings.
+- `src/Lesson.tsx`: the steps of a lesson. No card is added until the learner has said a sentence, so a lesson left early is simply offered again.
+- Situations (`server/situation.ts`, `src/Situation.tsx`): one call writes sentences, a second only rejects, never rewrites.
 - `src/scenes.ts` and `server/roleplay.ts`: role-play. The server keeps nothing: the app sends the scene id and the
   conversation each time. Replies must never correct the learner; the review at the end does.
 - The review uses the grader's rules (`JUDGING`) and `settleIssue`. Run `npm run eval:roleplay` after changing either prompt.

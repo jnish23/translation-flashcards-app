@@ -6,6 +6,7 @@ import { AUDIENCE_LABEL, AUDIENCE_NOTE } from './grading';
 import { resolveTask } from './learning';
 import { JapaneseFeedback, OptionCard } from './LearningResults';
 import { newSchedule } from './schedule';
+import { Situation } from './Situation';
 import type { Audience, InputMode, Item, LearningResult, TranslationOption } from './types';
 
 export function Learn({ data, notes, commit }: { data: Collection; notes: Item[]; commit: (records: Partial<Collection>) => Promise<boolean> }) {
@@ -115,6 +116,8 @@ export function Learn({ data, notes, commit }: { data: Collection; notes: Item[]
           <button className="export-btn" onClick={() => void keepNote()} disabled={loading || !phrase.trim()}>Save for later</button>
         </div>
       </section>
+
+      <Situation commit={commit} />
 
       {notes.length > 0 && (
         <section className="notes" aria-label="Things I couldn't say">

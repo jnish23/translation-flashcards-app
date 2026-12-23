@@ -116,6 +116,9 @@ export interface TurnReview {
 
 export interface RoleplayReview { turns: TurnReview[]; went_well: string; next_time: string; model: string }
 
+/** A sentence offered for something coming up. Nothing is saved until the learner picks it. */
+export interface Suggestion { english: string; moment: string; kanji: string; reading: string; romaji: string; note: string }
+
 export interface GradeRequest {
   prompt: string;
   context: string;

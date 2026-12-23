@@ -856,6 +856,28 @@ test('role-play: heard before it is read, and the second time starts from the co
   await expect(page.locator('.roleplay .reference')).toContainText('ふーふーするて → ふーふーして');
 });
 
+test('getting ready for something: pick up to three checked sentences and learn them', async ({ page }) => {
+  let asked: Record<string, string> = {};
+  const line = (n: number) => ({ english: `Sentence ${n}`, moment: 'at the desk', kanji: `予約${n}です`, reading: 'よやくです', romaji: 'yoyaku desu', note: 'Polite.' });
+  await page.route('**/api/situation', (route) => { asked = route.request().postDataJSON(); return route.fulfill({ json: { model: 'claude-test', sentences: [1, 2, 3, 4].map(line) } }); });
+  await page.goto('/');
+  await tab(page, 'Translate');
+  await page.getByText('Get ready for something coming up').click();
+  await page.getByLabel('What is coming up?').fill('the dentist');
+  await page.getByRole('button', { name: 'Find useful sentences' }).click();
+  for (const n of [1, 3, 4]) await page.getByRole('checkbox', { name: `Sentence ${n}` }).check();
+  await expect(page.getByRole('checkbox', { name: 'Sentence 2' })).toBeDisabled();
+  await page.screenshot({ path: 'screenshots/situation.png', fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Learn 3' }).evaluate(async (b: HTMLButtonElement) => { b.click(); await Promise.resolve(); b.click(); }); // an impatient double tap
+  await expect(page.getByText('Saved. They join your practice')).toBeVisible();
+  expect(asked).toEqual({ about: 'the dentist', audience: 'stranger' });
+  expect((await stored(page, 'items')).filter((i) => i.source === 'ai')).toHaveLength(3);
+  await page.reload();
+  await expect(page.locator('.review-card__prompt')).toHaveText('Sentence 1'); // ahead of the starter set
+  await expect(page.getByText('the dentist: at the desk')).toBeVisible();
+});
+
 test('work done on another device arrives by itself, and never under the learner\'s hands', async ({ page }) => {
   let records: { key: string; record: unknown }[] = [];
   const since: (string | null)[] = [];
