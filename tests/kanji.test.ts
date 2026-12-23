@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { PATTERNS, patternItems } from '../src/patterns';
+import { applyRating, newSchedule } from '../src/schedule';
+import { starterItems } from '../src/starter';
+import { KANJI, PARTS } from '../src/stories';
+import { dictionary, knownIds, knownSchedule, nextLessons, subjectsFrom } from '../src/subjects';
+import type { Attempt, Item, Schedule } from '../src/types';
+import { findWords } from '../src/words';
+
+const json = (name: string) => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url), 'utf8'));
+const dict = dictionary(json('words'), json('kanji'), json('parts'));
+const card = (kanji: string, reading: string, fields: Partial<Item> = {}): Item => ({ ...starterItems()[0], id: kanji, source: 'ai', kanji, reading, ...fields });
+const words = (kanji: string, reading: string) => findWords(kanji, reading, dict.words).map((w) => w[1]);
+
+test('words are found in their conjugated forms, only when the reading agrees', () => {
+  assert.deepEqual(words('最近、寒くなってきましたね。', 'さいきん、さむくなってきましたね。'), ['最近', '寒い']);
+  assert.deepEqual(words('また遊びませんか？', 'またあそびませんか？'), ['遊ぶ']); // not the noun 遊び
+  assert.deepEqual(words('来られる？', 'こられる？'), ['来る']);
+  assert.deepEqual(words('手を入れないでね。', 'てをいれないでね。'), ['手', '入れる']); // not 入る
+  assert.deepEqual(words('田中といいます。', 'たなかといいます。'), []); // a name, not 中
+  assert.deepEqual(words('今日も', 'こんにちも'), []); // きょう does not fit
+  assert.deepEqual(words('食べる', 'まったくちがう'), []); // a reading that does not match says nothing
+});
+
+const everything = [...starterItems(), ...PATTERNS.flatMap(patternItems)];
+
+test('every built-in kanji has a story, every part a name, and nothing comes before what it needs', () => {
+  const subjects = subjectsFrom(everything, dict);
+  const place = new Map(subjects.map((s, i) => [s.item.id, i]));
+  assert.ok(subjects.filter((s) => s.item.kind === 'word').length > 100);
+  for (const { item, needs } of subjects) {
+    assert.ok(item.prompt, item.id);
+    if (item.kind !== 'word') assert.ok(item.nuance, `${item.id} has no story`);
+    for (const id of needs) assert.ok(place.get(id)! < place.get(item.id)!, `${item.id} comes before ${id}`);
+  }
+  for (const [k, [parts]] of Object.entries(KANJI)) for (const p of parts.split(' ').filter(Boolean)) assert.ok(PARTS[p] || KANJI[p], `${k}: ${p}`);
+});
+
+test('the learner’s own cards come first', () => {
+  const subjects = subjectsFrom([...starterItems(), card('猫がいる', 'ねこがいる')], dict);
+  assert.equal(subjects.find((s) => s.item.kind === 'word')!.item.kanji, '猫');
+});
+
+const now = new Date(2026, 11, 22, 9);
+const later = (days: number) => new Date(2026, 11, 22 + days, 9);
+const subjects = subjectsFrom([card('待つ', 'まつ')], dict); // 彳 and 寺, then 待, then 待つ
+const ids = (list: { item: Item }[]) => list.map((s) => s.item.id);
+const start = (id: string, at: Date): Schedule => ({ ...newSchedule(id, 'recognition', at.toISOString()), id });
+
+test('parts unlock a kanji, and the kanji its word, once remembered on a later day', () => {
+  const none = { schedules: [], attempts: [] };
+  assert.deepEqual(ids(nextLessons(subjects, none, now)), ['part-彳', 'part-寺']);
+  const once = ['part-彳', 'part-寺'].map((id) => applyRating(start(id, now), 'good', now));
+  assert.deepEqual(nextLessons(subjects, { schedules: once, attempts: [] }, now), []); // one good answer is not enough
+  const day = new Date(once[0].due_date);
+  day.setHours(9);
+  assert.deepEqual(nextLessons(subjects, { schedules: once, attempts: [] }, day), []); // reviews come first
+  const twice = once.map((s) => applyRating(s, 'good', day));
+  assert.deepEqual(ids(nextLessons(subjects, { schedules: twice, attempts: [] }, day)), ['kanji-待']);
+  assert.deepEqual(ids(nextLessons(subjects, { schedules: [...twice, knownSchedule('kanji-待', day)], attempts: [] }, day)).at(0), subjects.at(-1)!.item.id);
+});
+
+test('a kanji marked as known skips its parts, and is checked in a month', () => {
+  const s = knownSchedule('kanji-待', now);
+  assert.ok(knownIds([s]).has('kanji-待'));
+  assert.deepEqual(ids(nextLessons(subjects, { schedules: [s], attempts: [] }, now)), [subjects.at(-1)!.item.id]);
+  assert.deepEqual(nextLessons(subjects, { schedules: [s], attempts: [] }, later(31)), []); // due by then, so reviews first
+});
+
+test('five new ones a day, counting those met but not yet asked', () => {
+  const all = subjectsFrom(everything, dict);
+  assert.equal(nextLessons(all, { schedules: [], attempts: [] }, now).length, 5);
+  const met = ids(nextLessons(all, { schedules: [], attempts: [] }, now)).slice(0, 2).map((id) => start(id, now));
+  assert.equal(nextLessons(all, { schedules: met, attempts: [] }, now).length, 3);
+  const answered = met.map((s) => applyRating(s, 'good', now));
+  const attempts = met.map((s) => ({ id: s.id, item_id: s.item_id, at: now.toISOString(), was_new: true, scheduled: true }) as Attempt);
+  assert.equal(nextLessons(all, { schedules: answered, attempts }, now).length, 3);
+  assert.equal(nextLessons(all, { schedules: answered, attempts }, later(1)).length, 5);
+});

@@ -25,7 +25,8 @@ Working copy is on the device in IndexedDB (`src/db.ts`), so practice opens offl
   Empty `kanji` means a note of something I couldn't say: no schedule, and not shown as a phrase, until
   some Japanese is approved. Editing the Japanese by hand sets `source` to `me` and clears the check.
   Deleting sets `deleted`; the record stays, so a restore cannot bring it back.
-  `pattern` names the drill it belongs to, or is null.
+  `pattern` names the drill it belongs to, or is null. `kind` is `part`, `kanji` or `word` for the kanji section and
+  null for a phrase. `App.tsx` splits the two, so phrases and their limits never see kanji cards.
 - `Schedule`: FSRS state for one direction of one item, with a count of `reviews`.
 - `Attempt`: append-only review log, including the grader's suggestion and any dispute.
   Never edit or delete attempts.
@@ -82,6 +83,13 @@ deleted. Reading it again is harmless because of the version rules above.
 - The review uses the grader's rules (`JUDGING`) and `settleIssue`. Run `npm run eval:roleplay` after changing either prompt.
 - `src/AnswerInput.tsx` and `src/useAnswer.ts` are the speak-or-type box, shared with Practice.
 - Study stays mounted, like Practice, so a conversation survives a tab change.
+
+## Kanji (`src/Kanji.tsx`)
+- `src/words.ts` finds dictionary words in a phrase, using its reading to choose. `src/subjects.ts` puts parts, kanji and
+  words in teaching order and decides what unlocks: something is known at 3 days of FSRS stability.
+- A card is saved only once it is started. Its id comes from the kanji, the part or the JMdict word id, so never change them.
+- `src/stories.ts`: original names and stories. Never copy WaniKani's. A story may only use names in `PARTS` or `KANJI`.
+- `src/data/*.json` is generated: see its README for licences and updating. Keep the credits on screen.
 
 ## Japanese content
 Wrong Japanese is the biggest risk. Everything a model writes starts unverified and is

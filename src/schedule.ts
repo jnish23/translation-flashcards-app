@@ -87,7 +87,7 @@ export function migrateCards(cards: LegacyCard[]): { items: Item[]; schedules: S
     let item = items.get(key);
     if (!item) {
       const { id, prompt, context, kanji, reading, romaji, register, nuance, created_at } = c;
-      item = { id, prompt, context, kanji, reading, romaji, register, nuance, created_at, audience: null, source: 'ai', source_model: null, pattern: null, verified_by: null, verified_at: null, updated_at: created_at, deleted: false };
+      item = { id, prompt, context, kanji, reading, romaji, register, nuance, created_at, audience: null, source: 'ai', source_model: null, kind: null, pattern: null, verified_by: null, verified_at: null, updated_at: created_at, deleted: false };
       items.set(key, item);
     }
     const reviewed = c.interval > 0;

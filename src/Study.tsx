@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import type { Collection } from './backup';
 import { AUDIENCE_LABEL } from './grading';
+import { Kanji } from './Kanji';
 import { type Pattern, PATTERNS, patternItems } from './patterns';
 import { PatternParts } from './Practice';
 import { Roleplay } from './Roleplay';
@@ -7,22 +9,38 @@ import { newSchedule } from './schedule';
 
 type Commit = (records: Partial<Collection>) => Promise<boolean>;
 
-/** Role-play, and drills to choose from. Adding one puts its sentences into the normal daily session. */
-export function Study({ data, commit }: { data: Collection; commit: Commit }) { // data includes deleted items
+const SECTIONS = [['talk', 'Role-play'], ['grammar', 'Grammar'], ['kanji', 'Kanji']] as const;
+
+/** `data` includes deleted items. `live` is the phrases, and `study` the kanji section's own cards. */
+export function Study({ data, live, study, commit }: { data: Collection; live: Collection; study: Collection; commit: Commit }) {
+  const [section, setSection] = useState<typeof SECTIONS[number][0]>('talk');
   return (
     <div className="phrases-view">
-      <Roleplay data={data} commit={commit}>
-        <p className="input-hint">Add a drill and its sentences join your daily practice from the next session, a few new ones a day. All were written by an AI model and are unverified.</p>
-        {([['Grammar forms', false], ['Same message, different listener', true]] as const).map(([title, register]) => (
-          <section key={title} className="notes">
-            <h2>{title}</h2>
-            <ul className="phrase-list">
-              {PATTERNS.filter((p) => !!p.register === register).map((p) => <li key={p.id}><PatternCard pattern={p} data={data} commit={commit} /></li>)}
-            </ul>
-          </section>
-        ))}
-      </Roleplay>
+      <div className="section-choice" role="group" aria-label="What to study">
+        {SECTIONS.map(([id, label]) => <button key={id} aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>)}
+      </div>
+      {/* Hidden, not removed, so a conversation is still there afterwards. */}
+      <div hidden={section !== 'talk'}><Roleplay data={data} commit={commit} /></div>
+      {section === 'grammar' && <Drills data={data} commit={commit} />}
+      {section === 'kanji' && <Kanji cards={live.items} study={study} commit={commit} />}
     </div>
+  );
+}
+
+/** Drills to choose from. Adding one puts its sentences into the normal daily session. */
+function Drills({ data, commit }: { data: Collection; commit: Commit }) {
+  return (
+    <>
+      <p className="input-hint">Add a drill and its sentences join your daily practice from the next session, a few new ones a day. All were written by an AI model and are unverified.</p>
+      {([['Grammar forms', false], ['Same message, different listener', true]] as const).map(([title, register]) => (
+        <section key={title} className="notes">
+          <h2>{title}</h2>
+          <ul className="phrase-list">
+            {PATTERNS.filter((p) => !!p.register === register).map((p) => <li key={p.id}><PatternCard pattern={p} data={data} commit={commit} /></li>)}
+          </ul>
+        </section>
+      ))}
+    </>
   );
 }
 

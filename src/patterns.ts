@@ -223,7 +223,7 @@ export function requiredForm(item: Pick<Item, 'pattern'>): string | null {
 export function patternItems(pattern: Pattern, now = Date.now()): Item[] {
   return pattern.examples.map(([audience, context, prompt, kanji, reading, note], i) => ({
     id: `pattern-${pattern.id}-${i + 1}`, prompt, context, audience, kanji, reading, romaji: toRomaji(reading),
-    register: audience === 'stranger' ? 'polite' : 'casual', nuance: note ?? pattern.hook, pattern: pattern.id,
+    register: audience === 'stranger' ? 'polite' : 'casual', nuance: note ?? pattern.hook, kind: null, pattern: pattern.id,
     source: 'starter', source_model: 'claude-opus-5-6', verified_by: null, verified_at: null, deleted: false,
     updated_at: new Date(now).toISOString(),
     created_at: new Date(now + i).toISOString(), // a millisecond apart, to keep the order

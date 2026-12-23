@@ -14,6 +14,7 @@
     "android:debug": "npm run android:sync && cd android && ./gradlew assembleDebug",
     "test": "node --import tsx --test tests/learning.test.mjs tests/*.test.ts",
     "test:ui": "playwright test",
+    "build:kanji": "tsx scripts/build-kanji.ts",
     "eval:grader": "tsx --env-file-if-exists=.env.local scripts/eval-grader.ts",
     "eval:roleplay": "tsx --env-file-if-exists=.env.local scripts/eval-roleplay.ts"
   },

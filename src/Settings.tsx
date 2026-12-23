@@ -68,7 +68,7 @@ function Backups({ data, commit, onRestored }: Props) {
     resendAttempts();
     onRestored();
     const known = new Set(current.items.map((i) => i.id));
-    const added = records.items.filter((i) => !known.has(i.id) && !i.deleted).length;
+    const added = records.items.filter((i) => !known.has(i.id) && !i.deleted && !i.kind).length;
     return `Restored. ${added} phrases added, and progress updated where the backup was newer.`;
   };
 
@@ -83,7 +83,7 @@ function Backups({ data, commit, onRestored }: Props) {
       <p>You can also keep a file. Restoring adds what is missing and keeps whichever progress is newer. Files from the old version work too.</p>
       <button className="export-btn" disabled={busy} onClick={run(async () => {
         await exportFile('japanese-flashcards-backup.json', serializeBackup(data), 'application/json');
-        return `File prepared with ${data.items.filter((i) => !i.deleted).length} phrases.`;
+        return `File prepared with ${data.items.filter((i) => !i.deleted && !i.kind).length} phrases.`;
       })}>Export backup file</button>
       <label className="import-label">Import backup file
         <input type="file" accept=".json,application/json" disabled={busy} onChange={(e) => {

@@ -8,7 +8,7 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 3. **"I couldn't say it"**: built 2026-12-22, on the preview. In Translate, "Save for later" keeps a note offline; "Find the Japanese" looks it up, and saving an option turns the note into a card. Phrases can send 15 unverified sentences at a time to someone, and the Japanese can be corrected there. The home-screen icon has a long-press shortcut. Not yet tried on a phone.
 4. **Grammar and register drills**: built 2026-12-22, on the preview. Study lists 14 grammar forms and 4 "same message, different listener" sets, 68 sentences in all. Adding one puts its sentences into daily practice. A grammar drill has to be answered with its form: another natural answer is praised, then asked for again.
 5. **Role-play**: built 2026-12-22, on the preview. Six scenes in Study (three with a toddler, two with another parent, one with a friend). Nothing is corrected until the end, then each line is reviewed and can be saved as a card. Conversations are not saved.
-6. **Kanji and vocabulary**: planned below. Waiting for permission to download the data.
+6. **Kanji and vocabulary**: built 2026-12-22, not pushed. In Study, under Kanji. It finds the dictionary words in the learner's phrases, then teaches the parts, the kanji and the word in that order, each with a story that can be changed. Known kanji can be skipped in one go.
 
 ## Decisions
 - 2026-12-22: Partial rebuild approved. Kept React, Vite, the PWA and Vercel. Replaced storage, scheduling and the browser-held API keys.
@@ -100,7 +100,7 @@ Notes on `gemini-transcribe-1`: 18 of 30 deliberate mistakes survived (60%). Non
 ## Waiting for the learner
 To approve:
 - `npm run eval:grader` and `npm run eval:roleplay`: 98 and 6 calls to Claude, paid from the API credit.
-- Downloading the milestone 6 data (below).
+- Pushing milestone 6 to the preview.
 - Production, after the checks under "Before the first deployment".
 
 To try on the phone, on the preview:
@@ -110,19 +110,17 @@ To try on the phone, on the preview:
 4. Study: add a drill. Its sentences join the next session. Answer one without using the form.
 5. Study: a role-play by voice. Does the reply come fast enough, does it sound like a toddler or a parent, and is the review fair?
 
-Japanese for a person to check: 40 starter sentences, 68 drill sentences and their notes (`src/patterns.ts`), 6 role-play openers (`src/scenes.ts`), and the message that asks someone to check (`askText` in `src/exportAnki.ts`).
+6. Study, Kanji: mark the kanji you know, then try a few days of it. Do the stories help, and is 5 new a day right?
 
-## Plan for milestone 6
-Three files, turned into one small file in the app by a script. Nothing is downloaded yet.
+Japanese for a person to check: 40 starter sentences, 68 drill sentences and their notes (`src/patterns.ts`), 6 role-play openers (`src/scenes.ts`), the readings and meanings in the kanji stories (`src/stories.ts`), and the message that asks someone to check (`askText` in `src/exportAnki.ts`).
 
-| Data | Used for | Source | Licence | Size |
-| --- | --- | --- | --- | --- |
-| KANJIDIC2, English | meanings, readings, school grade | `scriptin/jmdict-simplified` release 3.6.2+20261221203755 | CC BY-SA 4.0 | exact file and size not confirmed; the all-language file is 15 MB |
-| JMdict, common words, English | words, readings, meanings | same release, `jmdict-eng-common-…json.zip` | CC BY-SA 4.0 | 1.4 MB |
-| KanjiVG | which parts a kanji is made of | `KanjiVG/kanjivg` release r20260714 | CC BY-SA 3.0 | not confirmed: the page did not list the files |
+## Kanji (milestone 6, 2026-12-22)
+- Data: KANJIDIC2 and JMdict through jmdict-simplified 3.6.2+20261221203755, and KanjiVG r20260714, downloaded with the learner's permission. Their checksums matched GitHub's. Sources, licences and how to update: `src/data/README.md`. The app shows the credits under Study, Kanji.
+- The built-in sentences hold 117 words, 129 kanji and 116 parts. Their names and stories were written by an AI model and reviewed by a second one, not by a person.
+- Any other everyday kanji works too, with KanjiVG's own parts, but starts without a story. The learner can write one.
+- It has its own allowance, 25 reviews and 5 new a day, so it never takes room from speaking. In a simulation with 9 answers in 10 right and 70% of the kanji already known, every word in the starter set is met in about 4 weeks, with 13 cards on an average day and 23 on the busiest.
+- Answers are self-graded. Readings are learned with words, not with single kanji.
 
-- Which kanji: the ones in the learner's own cards first. The starter and drill sentences use 137. KANJIDIC2 has only the old four-level JLPT, and no official kanji list exists for N5 to N1, so do not promise "N4 kanji".
-- Order: a kanji unlocks when its parts are known, and a word when its kanji are known. Same FSRS schedule and daily cap as everything else, so a missed week stays manageable.
-- Component names and memory stories are written for this app, editable, and not WaniKani's.
-- Licence duties: a credits screen inside the app (a launch screen is not enough) with links to the licences, and a way to update the data regularly, which means running the script again. The generated file is shared under the same licences, KanjiVG's kept separate because its version differs. Leave out KANJIDIC2's SKIP codes, which are non-commercial.
-- Open question: whether kanji practice shares the 25 a day or has its own small allowance.
+Limits:
+- Words are found by matching a dictionary of common words, so rare words, names, and most single kanji inside a longer run (昼 in お昼食べよう) are left out.
+- Every card that contains Japanese is used, including the starter set.

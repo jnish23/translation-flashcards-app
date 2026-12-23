@@ -846,3 +846,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, .import-label:focus-
 .bubble summary { cursor:pointer; min-height:44px; display:flex; align-items:center; font-size:.88rem; }
 .bubble__review { margin-top:10px; padding-top:10px; border-top:1px solid var(--border); display:grid; gap:8px; }
 .bubble__review .export-btn { justify-self:start; }
+
+/* Study sections and kanji */
+.section-choice { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.section-choice button, .kanji-grid button { min-height:44px; border:1px solid var(--border); border-radius:10px; background:none; color:var(--text-h); font:inherit; cursor:pointer; }
+.section-choice button[aria-pressed="true"], .kanji-grid button[aria-pressed="true"] { background:var(--accent-bg); border-color:var(--accent); color:var(--accent); }
+.kanji-view { display:grid; gap:16px; }
+.section-choice { margin-bottom:16px; }
+.kanji-card { display:grid; gap:14px; line-height:1.6; }
+.kanji-card h2 { margin:0; text-align:center; }
+.kanji-card__glyph { font-size:clamp(3rem, 20vw, 5.5rem); line-height:1.2; text-align:center; color:var(--text-h); overflow-wrap:anywhere; }
+.kanji-card__parts { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; }
+.kanji-card .input-label input { margin-top:4px; }
+.kanji-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(44px,1fr)); gap:6px; margin:12px 0; }
+.kanji-grid button, .kanji-grid span { display:grid; place-items:center; min-height:44px; font-size:1.3rem; }
+.kanji-grid--known { opacity:.45; }
+.kanji-grid--learning { border-bottom:3px solid var(--accent); }

@@ -19,7 +19,7 @@ const direction = oneOf('production', 'recognition');
 const rating = oneOf('again', 'hard', 'good');
 
 const LEGACY = { ...phrase, card_type: direction, due_date: date, interval: num, ease_factor: num, repetitions: num };
-const ITEM = { ...phrase, audience: orNull(oneOf('child', 'friend', 'stranger')), source: oneOf('starter', 'ai', 'me'), source_model: orNull(str), pattern: orNull(str), verified_by: orNull(str), verified_at: orNull(date), updated_at: date, deleted: bool };
+const ITEM = { ...phrase, audience: orNull(oneOf('child', 'friend', 'stranger')), source: oneOf('starter', 'ai', 'me'), source_model: orNull(str), kind: orNull(oneOf('part', 'kanji', 'word')), pattern: orNull(str), verified_by: orNull(str), verified_at: orNull(date), updated_at: date, deleted: bool };
 const SCHEDULE = { id, item_id: id, direction, stability: orNull(num), difficulty: orNull(num), last_review: orNull(date), reviews: num, due_date: date, created_at: date };
 const ATTEMPT = { id, schedule_id: id, item_id: id, at: date, answer: str, heard: orNull(str), grade: orNull((v) => typeof v === 'object'), suggested: orNull(rating), rating, disputed: bool, scheduled: bool, was_new: bool };
 

@@ -564,6 +564,7 @@ test('a drill joins practice, needs its form, and says so when a natural answer 
   await page.route('**/api/grade', (route) => { asked.push(route.request().postDataJSON()); return route.fulfill({ json: grade({ uses_required_form: used }) }); });
   await page.goto('/');
   await tab(page, 'Study');
+  await page.getByRole('button', { name: 'Grammar', exact: true }).click();
   await page.getByText('〜たら', { exact: true }).click();
   await page.screenshot({ path: 'screenshots/study.png' });
   await page.getByRole('button', { name: 'Add 4 to practice' }).click();
@@ -606,7 +607,6 @@ test('role-play: talk without corrections, survive a failed reply and a tab chan
   await page.getByRole('button', { name: 'Start: Dinner time' }).click();
   await expect(page.getByText('やだ！いらない！').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Finish and review' })).toHaveCount(0);
-  await expect(page.getByText('Grammar forms')).toHaveCount(0);
   const box = page.getByRole('textbox', { name: 'Your answer' });
   await box.fill('ふーふーするて食べよう');
   await page.getByRole('button', { name: 'Say it' }).click();
@@ -632,4 +632,51 @@ test('role-play: talk without corrections, survive a failed reply and a tab chan
   expect(asked.at(-1)!.turns.map((t) => t.who)).toEqual(['them', 'me', 'them', 'me']); // ends on the learner's own line
   expect((await stored(page, 'items')).filter((i) => i.context === 'Dinner time')).toMatchObject([{ kanji: 'ふーふーして食べよう', source: 'ai', source_model: 'claude-test', audience: 'child' }]);
   expect(await stored(page, 'schedules')).toHaveLength(41);
+});
+
+test('kanji: skip known ones, meet a new one, change its story, answer it, and leave speaking practice alone', async ({ page }) => {
+  await page.goto('/');
+  await tab(page, 'Study');
+  await page.getByRole('button', { name: 'Kanji', exact: true }).click();
+  await page.getByRole('button', { name: '子', exact: true }).click();
+  await page.getByRole('button', { name: '食', exact: true }).click();
+  await page.screenshot({ path: 'screenshots/kanji.png' });
+  await page.getByRole('button', { name: 'I know these 2' }).click();
+  await expect(page.getByText(/^Kanji in your phrases: 2 of/)).toBeVisible();
+  const glyph = page.locator('.kanji-card__glyph');
+  await expect(page.getByText('5 to meet')).toBeVisible();
+  const first = await glyph.textContent();
+  await page.screenshot({ path: 'screenshots/kanji-lesson.png' });
+  await page.getByRole('button', { name: /^Change the/ }).click();
+  await page.getByRole('textbox', { name: 'Story' }).fill('My own picture');
+  await page.getByRole('button', { name: 'Save my version' }).click();
+  await expect(page.getByText('My own picture')).toBeVisible();
+  await page.getByRole('button', { name: 'Got it, ask me' }).click();
+  await expect(glyph).not.toHaveText(first!);
+  for (let i = 4; i > 0; i--) {
+    await expect(page.getByText(`${i} to meet`)).toBeVisible();
+    await page.getByRole('button', { name: 'Got it, ask me' }).click();
+  }
+  await expect(page.locator('.kanji-card').getByText('5 left')).toBeVisible();
+  await expect(page.locator('.kanji-card h2')).toHaveCount(0); // the answer is hidden
+  while (await glyph.textContent() !== first) {
+    const shown = await glyph.textContent();
+    await page.getByRole('button', { name: 'Show answer' }).click();
+    await page.getByRole('button', { name: 'Again' }).click();
+    await expect(glyph).not.toHaveText(shown!);
+  }
+  await page.getByRole('button', { name: 'Show answer' }).click();
+  await expect(page.getByText('My own picture')).toBeVisible();
+  await page.screenshot({ path: 'screenshots/kanji-quiz.png' });
+  await page.getByRole('button', { name: 'Good' }).click();
+  await expect.poll(async () => (await stored(page, 'attempts')).length).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByText('How this works, sources and licences').click();
+  await expect(page.getByRole('link', { name: 'KanjiVG' })).toBeVisible();
+
+  await tab(page, 'Practice');
+  await expect(page.locator('.review-session').getByText('5 left')).toBeVisible(); // still five phrases
+  await tab(page, 'Phrases');
+  await expect(page.getByText('40 phrases')).toBeVisible();
+  expect((await stored(page, 'items')).filter((i) => i.kind)).toHaveLength(7);
 });

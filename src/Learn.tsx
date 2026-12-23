@@ -25,7 +25,7 @@ export function Learn({ data, notes, commit }: { data: Collection; notes: Item[]
     const now = new Date().toISOString();
     const note: Item = {
       id: crypto.randomUUID(), prompt: phrase.trim(), context: context.trim(), audience, kanji: '', reading: '', romaji: '', register: '', nuance: '',
-      source: 'me', source_model: null, pattern: null, verified_by: null, verified_at: null, created_at: now, updated_at: now, deleted: false,
+      source: 'me', source_model: null, kind: null, pattern: null, verified_by: null, verified_at: null, created_at: now, updated_at: now, deleted: false,
     };
     if (await commit({ items: [note] })) { setPhrase(''); setContext(''); }
   }
@@ -60,7 +60,7 @@ export function Learn({ data, notes, commit }: { data: Collection; notes: Item[]
     const note = notes.find((n) => n.id === shown.note?.id);
     const item: Item = {
       id: note?.id ?? crypto.randomUUID(), prompt, context: shown.context, audience: shown.audience, kanji, reading, romaji, register, nuance,
-      source: 'ai', source_model: shown.model, pattern: null, verified_by: null, verified_at: null, created_at: now, updated_at: now, deleted: false,
+      source: 'ai', source_model: shown.model, kind: null, pattern: null, verified_by: null, verified_at: null, created_at: now, updated_at: now, deleted: false,
     };
     const schedules = [newSchedule(item.id, 'production', now)];
     if (addRecognition) schedules.push(newSchedule(item.id, 'recognition', now));

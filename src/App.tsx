@@ -15,7 +15,7 @@ import './App.css';
 const VIEWS = [
   ['practice', 'Practice', 'A little practice', BookOpen],
   ['translate', 'Translate', 'Find your words', Languages],
-  ['study', 'Study', 'Talk and drill', Blocks],
+  ['study', 'Study', 'Build it up', Blocks],
   ['phrases', 'Phrases', 'Words to keep', Bookmark],
   ['settings', 'Settings', 'Make it yours', SettingsIcon],
 ] as const;
@@ -64,9 +64,19 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
   }
 
   // Deleted phrases stay in storage as markers. Only Settings, which backs them up, sees them.
-  const live = useMemo(() => ({ ...data, items: data.items.filter((i) => !i.deleted) }), [data]);
+  // The kanji section keeps its cards in the same place, with its own daily allowance, so split them here.
+  const [live, study] = useMemo(() => {
+    const kanji = new Set(data.items.filter((i) => i.kind).map((i) => i.id));
+    const pick = (mine: boolean) => ({
+      items: data.items.filter((i) => !i.deleted && kanji.has(i.id) === mine),
+      schedules: data.schedules.filter((s) => kanji.has(s.item_id) === mine),
+      attempts: data.attempts.filter((a) => kanji.has(a.item_id) === mine),
+    });
+    return [pick(false), pick(true)];
+  }, [data]);
   const notes = live.items.filter((i) => !i.kanji);
   const badge: Partial<Record<View, number>> = { translate: notes.length };
+  badge.study = buildQueue(study.items, study.schedules, study.attempts).length;
   badge.practice = buildQueue(live.items, live.schedules, live.attempts).length;
 
   return (
@@ -94,7 +104,7 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
         )}
         {/* These two stay mounted, so looking something up does not lose an answer or a conversation. */}
         <div hidden={view !== 'practice'}><Practice key={restores} data={live} commit={commit} onFinished={backUp} /></div>
-        <div hidden={view !== 'study'}><Study data={data} commit={commit} /></div>
+        <div hidden={view !== 'study'}><Study data={data} live={live} study={study} commit={commit} /></div>
         {view === 'translate' && <Learn data={live} notes={notes} commit={commit} />}
         {view === 'phrases' && <Phrases data={{ ...live, items: live.items.filter((i) => i.kanji) }} commit={commit} />}
         {view === 'settings' && <Settings data={data} commit={commit} onRestored={() => setRestores((n) => n + 1)} />}

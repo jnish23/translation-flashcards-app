@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
 import { AnswerInput } from './AnswerInput';
 import { roleplayReply, roleplayReview } from './api';
@@ -16,29 +16,25 @@ type Said = Turn & { reading?: string; english?: string };
 
 /**
  * The conversation is never saved. Only sentences the learner keeps from the review become cards.
- * The children are the rest of the Study screen, hidden while talking.
  */
-export function Roleplay({ data, commit, children }: { data: Collection; commit: Commit; children: ReactNode }) {
+export function Roleplay({ data, commit }: { data: Collection; commit: Commit }) {
   const [scene, setScene] = useState<Scene | null>(null);
   const [round, setRound] = useState(0);
   if (scene) return <Conversation key={round} scene={scene} data={data} commit={commit} onLeave={() => setScene(null)} onAgain={() => setRound((n) => n + 1)} />;
   return (
-    <>
-      <section className="notes">
-        <h2>Role-play</h2>
-        <p className="input-hint">Have a short conversation. Nothing is corrected until the end, so keep going even if you make a mistake.</p>
-        <ul className="phrase-list">
-          {SCENES.map((s) => (
-            <li key={s.id} className="note">
-              <p><strong>{s.title}</strong> <span className={`tag tag--${s.audience}`}>{AUDIENCE_LABEL[s.audience]}</span></p>
-              <p className="review-card__context">{s.setup}</p>
-              <button className="export-btn" aria-label={`Start: ${s.title}`} onClick={() => setScene(s)}>Start</button>
-            </li>
-          ))}
-        </ul>
-      </section>
-      {children}
-    </>
+    <section className="notes">
+      <h2>Role-play</h2>
+      <p className="input-hint">Have a short conversation. Nothing is corrected until the end, so keep going even if you make a mistake.</p>
+      <ul className="phrase-list">
+        {SCENES.map((s) => (
+          <li key={s.id} className="note">
+            <p><strong>{s.title}</strong> <span className={`tag tag--${s.audience}`}>{AUDIENCE_LABEL[s.audience]}</span></p>
+            <p className="review-card__context">{s.setup}</p>
+            <button className="export-btn" aria-label={`Start: ${s.title}`} onClick={() => setScene(s)}>Start</button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -144,7 +140,7 @@ function TurnFeedback({ scene, said, review, model, data, commit }: { scene: Sce
     const item: Item = {
       id: crypto.randomUUID(), prompt: english, context: scene.title, audience: scene.audience, ...improved,
       register: scene.audience === 'stranger' ? 'polite' : 'casual', nuance: wrong ? `In the role-play you said: ${said}` : '',
-      source: 'ai', source_model: model, pattern: null, verified_by: null, verified_at: null, created_at: now, updated_at: now, deleted: false,
+      source: 'ai', source_model: model, kind: null, pattern: null, verified_by: null, verified_at: null, created_at: now, updated_at: now, deleted: false,
     };
     void commit({ items: [item], schedules: [newSchedule(item.id, 'production', now)] });
   }

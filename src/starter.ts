@@ -51,7 +51,7 @@ export function starterItems(now = Date.now()): Item[] {
   return ROWS.map(([id, audience, context, prompt, kanji, reading, romaji, nuance], i) => ({
     id: `starter-${id}`, prompt, context, audience, kanji, reading, romaji,
     register: audience === 'stranger' ? 'polite' : 'casual', nuance,
-    source: 'starter', source_model: 'claude-opus-5-6', pattern: null, verified_by: null, verified_at: null, deleted: false,
+    source: 'starter', source_model: 'claude-opus-5-6', kind: null, pattern: null, verified_by: null, verified_at: null, deleted: false,
     updated_at: new Date(0).toISOString(), // any real edit, from any device, is newer
     // A millisecond apart and in the past: this keeps the order, and all are due at once.
     created_at: new Date(now - ROWS.length + i).toISOString(),

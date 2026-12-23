@@ -50,6 +50,7 @@ export interface Item extends TranslationOption {
   audience: Audience | null; // null = saved before audiences existed
   source: 'starter' | 'ai' | 'me'; // who wrote the Japanese as it stands
   source_model: string | null;
+  kind: 'part' | 'kanji' | 'word' | null; // set for the kanji section; empty = a phrase to say
   pattern: string | null; // the drill it belongs to, an id in src/patterns.ts
   verified_by: string | null; // null = no person has checked the Japanese
   verified_at: string | null;
