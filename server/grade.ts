@@ -43,7 +43,8 @@ export function parseGrade(text: string, spoken: boolean): Omit<Grade, 'model' |
     && Array.isArray(g.issues) && g.issues.every((i: RawIssue | null) => i && isText(i.original) && isText(i.replacement) && isText(i.original_reading) && isText(i.replacement_reading) && isText(i.explanation)
       && ['error', 'register', 'style'].includes(i.kind) && ['minor', 'major'].includes(i.severity));
   if (!ok) throw bad();
-  return { ...g, issues: g.issues.flatMap((i: RawIssue) => settleIssue(i, spoken)) };
+  const { written: _, ...kept } = g;
+  return { ...kept, issues: g.issues.flatMap((i: RawIssue) => settleIssue(i, spoken)) };
 }
 
 export async function grade(request: GradeRequest, model?: string): Promise<{ grade: Grade; usage: Usage }> {

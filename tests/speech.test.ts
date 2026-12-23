@@ -11,19 +11,18 @@ const post = (body: unknown, c = cookie) => api.POST(new Request('http://x/api',
 const clip = { audio: 'AAAA', type: 'audio/mp4' };
 const heard = (text: string, status = 'completed') => JSON.stringify({ status, steps: [{ type: 'thought' }, { type: 'model_output', content: [{ type: 'text', text }] }] });
 
-test('speech pairs: 60 clips, and every sentence is recognised as what it is in kanji and in kana', () => {
-  assert.equal(new Set(CLIPS.map((c) => c.id)).size, 60);
+test('speech pairs: 40 clips, and every sentence is recognised as what it is in kanji and in kana', () => {
+  assert.equal(new Set(CLIPS.map((c) => c.id)).size, 40);
   for (const c of CLIPS) for (const text of [c.text, c.kana, `${c.text}。`]) assert.equal(whatWasHeard(c.pair, text), c.mistake ? 'wrong' : 'right', text);
   assert.equal(whatWasHeard(0, 'こんにちは'), 'unclear');
-  // Real transcripts from the first test, and ways a kana transcript may spell things.
-  for (const [pair, text, want] of [[2, '7時に起きました。', 'right'], [2, '7 で起きました。', 'wrong'], [8, '日本語わかります。', 'right'],
-    [9, 'バスを来ました', 'wrong'], [9, 'ばすできました', 'right'], [1, 'でんしゃおのります', 'wrong'], [11, 'むすこわにさいです', 'right']] as const) assert.equal(whatWasHeard(pair, text), want, text);
+  // Other ways a transcript may spell things.
+  for (const [pair, text, want] of [[5, 'そろそろ変えよう。', 'wrong'], [14, 'キレイな花だね', 'right'], [16, '手を繋ごう', 'right'], [16, 'ておつなごう', 'right'], [18, '1 人でできたね', 'right']] as const) assert.equal(whatWasHeard(pair, text), want, text);
 });
 
 test('speech summary counts mistakes that were kept, fixed or invented', () => {
   const all = Object.fromEntries(CLIPS.map((c) => [c.id, c.mistake ? 'wrong' : 'right'] as const));
-  assert.deepEqual(summarize(all), { kept: 30, fixed: 0, fair: 30, falseError: 0, unclear: 0 });
-  assert.deepEqual(summarize({ ...all, '0x': 'right', '1o': 'wrong', '2o': 'unclear' }), { kept: 29, fixed: 1, fair: 28, falseError: 1, unclear: 1 });
+  assert.deepEqual(summarize(all), { kept: 20, fixed: 0, fair: 20, falseError: 0, unclear: 0 });
+  assert.deepEqual(summarize({ ...all, '0x': 'right', '1o': 'wrong', '2o': 'unclear' }), { kept: 19, fixed: 1, fair: 18, falseError: 1, unclear: 1 });
 });
 
 test('transcribe: locked, literal, never told the expected answer, and not kept by Google', async (t) => {
@@ -35,27 +34,33 @@ test('transcribe: locked, literal, never told the expected answer, and not kept 
   assert.equal((await post({ ...clip, type: 'video/mp4' })).status, 400);
   assert.equal(mock.mock.callCount(), 0);
   assert.deepEqual(await (await post({ ...clip, reference: '寒かったです' })).json(), { text: '寒いでした' });
-  const init = (mock.mock.calls[0].arguments as unknown as [string, RequestInit])[1];
-  assert.deepEqual(JSON.parse(init.body as string), {
-    model: 'gemini-transcribe-1', store: false,
-    input: [{ type: 'audio', data: 'AAAA', mime_type: 'audio/m4a' }],
-    generation_config: { transcription_config: { language_codes: ['ja-JP'], mode: 'verbatim' } },
+  const { system_instruction, ...sent } = JSON.parse((mock.mock.calls[0].arguments as unknown as [string, RequestInit])[1].body as string);
+  assert.deepEqual(sent, {
+    model: 'gemini-helium', store: false, generation_config: { thinking_level: 'minimal' },
+    input: [{ type: 'text', text: 'Write down this recording.' }, { type: 'audio', data: 'AAAA', mime_type: 'audio/m4a' }],
   });
+  // No sentence from the test may leak into the instructions.
+  for (const c of CLIPS) assert.ok(!system_instruction.includes(c.kana.slice(-7)) && !system_instruction.includes(c.text));
 });
 
-test('transcribe: a general model gets instructions but never the sentence, and unknown ones are refused', async (t) => {
+test('transcribe: an overloaded service is asked again, but a limit is not', async (t) => {
   process.env.GEMINI_API_KEY = 'test-only';
-  const mock = t.mock.method(globalThis, 'fetch', async () => new Response(heard('さむいでした')));
-  for (const engine of ['other', 'toString', 5]) assert.equal((await post({ ...clip, engine })).status, 400);
-  assert.equal(mock.mock.callCount(), 0);
-  assert.deepEqual(await (await post({ ...clip, engine: 'gemini-helium' })).json(), { text: 'さむいでした' });
-  const sent = JSON.parse((mock.mock.calls[0].arguments as unknown as [string, RequestInit])[1].body as string);
-  assert.deepEqual([sent.model, sent.store, sent.generation_config, sent.input[1]], ['gemini-helium', false, { thinking_level: 'minimal' }, { type: 'audio', data: 'AAAA', mime_type: 'audio/m4a' }]);
-  // No sentence from the test may leak into the instructions.
-  for (const c of CLIPS) assert.ok(!sent.system_instruction.includes(c.kana.slice(-7)) && !sent.system_instruction.includes(c.text));
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(globalThis, 'setTimeout', (go: () => void) => { queueMicrotask(go); });
+  let statuses = [503, 500, 200];
+  const mock = t.mock.method(globalThis, 'fetch', async () => new Response(heard('さむいでした'), { status: statuses.shift() }));
+  assert.deepEqual(await (await post(clip)).json(), { text: 'さむいでした' });
+  assert.equal(mock.mock.callCount(), 3);
+  statuses = [503, 503, 503, 503, 200];
+  assert.equal((await post(clip)).status, 502);
+  assert.equal(mock.mock.callCount(), 7);
+  statuses = [429, 200];
+  assert.equal((await post(clip)).status, 429);
+  assert.equal(mock.mock.callCount(), 8);
 });
 
 test('transcribe: silence is empty, and failures become clear errors without leaking details', async (t) => {
+  t.mock.method(globalThis, 'setTimeout', (go: () => void) => { queueMicrotask(go); });
   assert.equal(parseTranscript(JSON.stringify({ status: 'completed', steps: [] })), '');
   t.mock.method(console, 'error', () => {});
   for (const bad of ['', 'null', '{}', heard('a', 'failed')]) assert.throws(() => parseTranscript(bad), /incomplete/);

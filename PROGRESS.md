@@ -4,7 +4,7 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 
 ## Milestones
 1. **Typed practice you can trust**: built on branch `milestone-1-typed-practice`. The Vercel preview works: sign-in and a practice session were done there on 2026-12-22. Not in production yet.
-2. **Speaking**: built on the same branch. Recording, transcription and grading work on the learner's Android phone (2026-12-22). The first speech test failed the 90% bar (below), so another transcriber is being compared.
+2. **Speaking**: built on the same branch. Recording, transcription and grading work on the learner's Android phone (2026-12-22). The first transcriber failed the 90% bar; `gemini-helium` passed and replaced it (below). A second set of sentences has still to confirm that.
 3. "I couldn't say it": capture, approve the Japanese, then make a card. Export unverified sentences for family to check.
 4. Grammar and register drills.
 5. Role-play, reviewed afterwards.
@@ -18,7 +18,7 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 - The Android wrapper is paused, because it cannot reach `/api`.
 
 - 2026-12-22: Romaji converts to hiragana while typing (`src/romaji.ts`, WanaKana plus fixes for double n, tch and capitals).
-- 2026-12-22: Speech to text is `gemini-transcribe-1`, free tier by the learner's choice (Google may use the recordings), or about $0.25 a month with billing on. Claude's docs list no audio input. If the speech test shows fewer than 90% of mistakes surviving, compare a second service; the test clips are kept on the device (Cache Storage, `speech-test`) for that.
+- 2026-12-22: Speech to text is `gemini-helium` with billing on, so Google does not use the recordings. It is told to write the sounds in hiragana. It replaced `gemini-transcribe-1`, which corrected 40% of deliberate mistakes. Claude's docs list no audio input. Test clips stay on the device (Cache Storage, `speech-test` and `speech-test-2`) so another service can be tried.
 - "Hear it" uses the device's own Japanese voice, so it is free, and its quality depends on the phone.
 - 2026-12-22: Same-sounding kanji (暑い for 熱い) cost nothing: ignored when spoken, a note when typed. A word that sounds different is still graded as heard, and "It misheard me" lets the learner fix the text and grade again.
 
@@ -34,25 +34,41 @@ subagents in batches, **not** through the app's API path, so treat the numbers a
 | Haiku 5.5 | high | 50 | 1 | 2 |
 | Sonnet 5.6 | low | 53 | 0 | 0 |
 
-Prompt g3 (current), Haiku 5.5 at the subagent's default effort, with spoken examples added: 60 of 60.
+Prompt g4 (current) is for hiragana-only transcripts, which Helium writes and which hide small mistakes. The
+grader first writes the sentence out normally (`written`, not kept), and anything ungrammatical is an error, never
+style. Same method, Haiku 5.5: 24 of 25 hiragana answers in both runs (g3: 23 and 22), and 59 of 60 older cases.
+The gain is small, and the new rule names two patterns from the cases, so it is not proof. Still missed: ねぶそくんだよね
+(needs な), and once 朝ごはんできたよ, which leaves out "sit down".
+
+Prompt g3, Haiku 5.5 at the subagent's default effort, with spoken examples added: 60 of 60.
 The first draft of g3 got 56 of 58 and accepted 開ける for はける, so the sound rule was tightened.
 
 Prompt g2 told the grader to judge the sound, not the spelling. g1 marked 暑い for
 熱い as a mistake. What Haiku still misses is borderline wording; it caught every clearly wrong answer.
 One run each. The expected grades were written by a model and have not been checked by a person.
 
-## Speech test (2026-12-22, Android phone, `gemini-transcribe-1`)
-18 of 30 deliberate mistakes survived (60%). None of the 30 correct sentences gained a mistake.
+## Speech test (2026-12-22, Android phone)
+First set: 30 sentence pairs, the same recordings for all three. The sentences are in git history (`src/speechPairs.ts` at `8af562c`).
+
+| Transcriber | Mistakes kept | Correct sentences garbled |
+| --- | --- | --- |
+| `gemini-transcribe-1` | 18 of 30 | 0 of 30 |
+| `gemini-3.5-flash-lite`, by ear | 18 to 23 of 30 | at least 3 |
+| **`gemini-helium`, by ear (chosen)** | **29 of 30** | **2 of 30** |
+
+- Helium lost only 新しいの靴. It wrote あめがだから for 雨だから and たかえから for 高いから, which the learner can see and fix before grading.
+- Helium needs billing: its free tier allows 20 requests a day. The learner added $10 on 2026-12-22. About $0.80 a month at 30 answers a day (some 430 tokens in and 30 out each, at $1.50 and $7.50 per million).
+
+Notes on `gemini-transcribe-1`: 18 of 30 deliberate mistakes survived (60%). None of the 30 correct sentences gained a mistake.
 - Particles: 10 of 12 survived. Lost: お風呂を, and 日本語を (the particle vanished).
 - Verb and adjective forms, and similar: 8 of 18 survived. All four wrong て or たら forms were fixed.
 - The learner redid a few until the mistake showed, so the true figure is lower.
 - `gemini-3.5-flash-lite`, writing by ear, on the same recordings: 18 mistakes kept, 7 corrected, 5 unclear, so 23 of 30 at best. That misses the bar of 27. It also garbled at least 3 correct sentences (はいいてください, ておらってください, さんにんにます). Not used.
-- `gemini-helium`: 8 of 60 clips done. The free tier allows 5 requests a minute and 20 a day (AI Studio, 2026-12-22), so it cannot serve a day of 25 cards without billing.
-- The first two miss different things. Only 4 mistakes were lost by both (静かの, 降るたら, 新しいの, 日本語を), so at least one of them showed 21 to 26 of 30, depending on Flash-Lite's 5 unclear ones. Free limits per day: `gemini-transcribe-1` 300, Flash-Lite 500.
-- Whichever transcriber wins needs a fresh set of sentences to confirm it, since this set chose it.
+- Fallback if Helium proves unreliable: run the two free ones side by side and ask when they differ. They miss different things, so at least one showed 21 to 26 of 30.
+- Second set, to confirm the choice: 20 new pairs in toddler speech, mostly verb endings. What was heard stays hidden until the end, so redos cannot flatter the result. Pass: 18 of 20 kept, and no more than 2 of 20 garbled. Not run yet.
 
 ## Not verified yet
-- Whether `gemini-helium`, told to write sounds in hiragana, keeps more mistakes, and whether it answers fast and often enough for Practice. Google does not say that a normal paid account gets fewer 503 (overloaded) errors. Its dearer "priority" tier is served first ($2.70 in, $13.50 out per million tokens, against $1.50 and $7.50). Billing raises the request limits, usually needs $5 up front, and stops Google using the recordings.
+- Helium on new sentences, and whether it answers fast and often enough for daily practice. The server retries a 5xx reply three times within 25 seconds. Google does not say that a normal paid account gets fewer 503 (overloaded) errors; its "priority" tier is served first, for about 1.8 times the price.
 - `npm run eval:grader` against the real API.
 - Neon: the SQL has only run against a stand-in. After the first deployment, back up, then restore in a private window.
 - Romaji conversion on a real phone keyboard. Android was only simulated.
@@ -68,7 +84,6 @@ One run each. The expected grades were written by a model and have not been chec
 - `npm audit` lists 9 advisories in development tools (the Capacitor and Xcode chain). None ship in the app.
 
 ## Next
-- Decide: run both free transcribers in Practice and ask "which did you say?" when they differ (recommended), or pay to finish the Helium test. A service outside Gemini is the fallback (ask first).
-- Then choose one for Practice, and confirm it on new sentences.
+- Run the new speech test (Settings) and note the result here.
 - Run `npm run eval:grader` with a real key.
 - Then milestone 3.

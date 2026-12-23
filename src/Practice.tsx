@@ -261,7 +261,7 @@ function Card({ item, production, repeat, left, onNext }: {
                 }
               }}
             />
-            {heard !== null && <p id="heard-note" className="input-hint">Fix anything it misheard. It can also quietly correct mistakes, so if you made one, put it back.</p>}
+            {heard !== null && <p id="heard-note" className="input-hint">It writes only the sounds. Fix anything it misheard, and if you made a mistake that it left out, put it back.</p>}
             <button className="translate-btn" disabled={!answer.trim() || phase !== 'ask'}>{phase === 'grading' ? 'Checking…' : 'Check my answer'}</button>
             {error && (
               <div className="error-box" role="alert">

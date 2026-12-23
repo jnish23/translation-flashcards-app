@@ -452,36 +452,37 @@ test('a blocked microphone is explained, and leaving mid-recording turns it off'
 });
 
 test('speech test: records, resumes after a reload, and reports what was corrected', async ({ page }) => {
-  let text = '公園で遊びました。';
+  let text = 'くつしたをぬいで';
   await page.route('**/api/transcribe', (route) => route.fulfill({ json: { text } }));
   await page.goto('/');
   await tab(page, 'Settings');
   await page.getByRole('button', { name: 'Start the test' }).click();
-  await expect(page.getByText('1 of 60')).toBeVisible();
+  await expect(page.getByText('1 of 40')).toBeVisible();
   await speak(page, 'Record');
-  await expect(page.getByText('2 of 60 · the mistake is deliberate')).toBeVisible();
-  text = '電車に乗ります。'; // quietly fixed: 電車を was read
+  await expect(page.getByText('2 of 40 · the mistake is deliberate')).toBeVisible();
+  text = 'おもちゃをかして'; // quietly fixed: かすて was read
   await speak(page, 'Record');
-  await expect(page.getByText('3 of 60')).toBeVisible();
+  await expect(page.getByText('3 of 40')).toBeVisible();
+  await expect(page.getByText('おもちゃをかして')).toHaveCount(0); // seeing it would sway what gets recorded again
   await page.screenshot({ path: 'screenshots/speech-test.png', fullPage: true });
-  expect(await page.evaluate(async () => (await (await caches.open('speech-test')).keys()).length)).toBe(2);
+  expect(await page.evaluate(async () => (await (await caches.open('speech-test-2')).keys()).length)).toBe(2);
   await page.reload();
   await tab(page, 'Settings');
-  await expect(page.getByRole('button', { name: 'Carry on (2 of 60)' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Carry on (2 of 40)' })).toBeVisible();
 
   // Fill in the rest: one more needs a person to decide.
   await page.evaluate(() => {
-    const results = JSON.parse(localStorage.getItem('speechTest')!);
-    for (let pair = 0; pair < 30; pair++) for (const kind of ['o', 'x']) results[`${pair}${kind}`] ??= { transcript: 't', heard: kind === 'o' ? 'right' : 'wrong' };
-    results['5x'] = { transcript: '日本すんでいます', heard: 'unclear' };
-    localStorage.setItem('speechTest', JSON.stringify(results));
+    const results = JSON.parse(localStorage.getItem('speechTest2')!);
+    for (let pair = 0; pair < 20; pair++) for (const kind of ['o', 'x']) results[`${pair}${kind}`] ??= { transcript: 't', heard: kind === 'o' ? 'right' : 'wrong' };
+    results['5x'] = { transcript: 'ごはんたべ', heard: 'unclear' };
+    localStorage.setItem('speechTest2', JSON.stringify(results));
   });
   await page.reload();
   await tab(page, 'Settings');
   await page.getByRole('button', { name: 'See the result' }).click();
-  await expect(page.getByText('28 of 29 mistakes came through')).toBeVisible();
+  await expect(page.getByText('18 of 19 mistakes came through')).toBeVisible();
   await page.getByRole('button', { name: 'Correct Japanese' }).click();
-  await expect(page.getByText('28 of 30 mistakes came through')).toBeVisible();
+  await expect(page.getByText('18 of 20 mistakes came through')).toBeVisible();
   await expect(page.getByText('2 were quietly corrected.')).toBeVisible();
   await expect(page.getByText('good enough to grade from speech')).toBeVisible();
 });
@@ -510,45 +511,4 @@ test('a mishearing noticed after grading can be fixed and graded again', async (
   await expect(page.getByText('4 left')).toBeVisible();
   expect(asked.map((a) => [a.answer, a.spoken])).toEqual([['あけるから', true], ['あついから', true]]);
   expect(await stored(page, 'attempts')).toMatchObject([{ heard: 'あけるから', answer: 'あついから', rating: 'good', disputed: false }]);
-});
-
-test('other transcribers rerun the saved recordings, wait out the limit, and report invented mistakes', async ({ page }) => {
-  await page.clock.install();
-  const sent: Record<string, string>[] = [];
-  const failures = [429, 502, 502, 502]; // the free limit, then an overloaded service
-  await page.route('**/api/transcribe', (route) => {
-    sent.push(route.request().postDataJSON());
-    const status = failures.shift();
-    if (status) return route.fulfill({ status, json: { error: 'No.' } });
-    return route.fulfill({ json: { text: 'こうえんにあそびました' } });
-  });
-  await page.goto('/');
-  await page.evaluate(async () => {
-    const all: Record<string, unknown> = {};
-    for (let pair = 0; pair < 30; pair++) for (const kind of ['o', 'x']) all[`${pair}${kind}`] = { transcript: 't', heard: kind === 'o' ? 'right' : 'wrong' };
-    localStorage.setItem('speechTest', JSON.stringify(all));
-    const { '0o': _, '3x': __, ...most } = all; // one clip left to do, and one whose recording is gone
-    localStorage.setItem('speechTest:gemini-helium', JSON.stringify(most));
-    await (await caches.open('speech-test')).put('/speech-test/0o', new Response(new Blob(['abc'], { type: 'audio/webm;codecs=opus' })));
-  });
-  await page.reload();
-  await tab(page, 'Settings');
-  await page.getByRole('button', { name: 'See the result' }).click();
-  await page.getByRole('button', { name: 'Carry on with Gemini Helium (58 of 60)' }).click();
-  await expect(page.getByRole('button', { name: /Waiting a minute/ })).toBeVisible();
-  await page.clock.runFor(60_000);
-  await expect.poll(() => sent.length).toBe(2);
-  await expect(page.getByRole('button', { name: /not answering, trying again/ })).toBeVisible();
-  await expect.poll(async () => { await page.clock.runFor(3_000); return sent.length; }, { intervals: [100] }).toBe(5);
-  expect(sent[4]).toEqual({ audio: 'YWJj', type: expect.stringMatching(/^audio\/webm/), engine: 'gemini-helium' });
-  await expect(page.getByText('59 of 60')).toBeVisible();
-  await page.clock.runFor(6_000);
-  await expect(page.getByText('29 of 29 mistakes came through')).toBeVisible();
-  await expect(page.getByText('1 of 30 correct sentences were written down with a mistake')).toBeVisible();
-  await expect(page.getByText('no longer on this phone: 1.')).toBeVisible();
-  await page.getByText('Mistakes it invented').click();
-  await expect(page.getByText('公園で遊びました → こうえんにあそびました')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Try Gemini Flash-Lite' })).toBeEnabled();
-  await page.screenshot({ path: 'screenshots/transcribers.png', fullPage: true });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

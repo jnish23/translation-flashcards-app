@@ -1,7 +1,7 @@
 import type { Audience, Grade, GradeRequest, Rating } from './types.js';
 
 // Bump whenever GRADE_PROMPT or GRADE_SCHEMA changes, then run `npm run eval:grader`.
-export const GRADER_VERSION = 'g3';
+export const GRADER_VERSION = 'g4';
 
 export const AUDIENCE_LABEL: Record<Audience, string> = {
   child: 'Child',
@@ -25,6 +25,7 @@ ACCEPT ANY NATURAL ANSWER
 - Do not demand details the English only implies. Do not reward or require extra politeness.
 - Judge how the answer sounds, not how it is written. If it would be right read aloud, it is right. Writing never affects conveys_intent.
 - "spoken": the text is an automatic transcript. A machine chose the kanji, so a wrong kanji with the same reading (暑い for 熱い) is not the learner's mistake. Read it as the word that fits, and do not mention it in issues, meaning or feedback. This covers identical readings only. A word that sounds even slightly different (飲む for 読む) is a real mistake: grade what the transcript says, and never assume it was misheard, even when you can guess the intended word.
+- A spoken answer usually arrives in hiragana with no spaces, which makes mistakes easy to miss. Work from "written", and check every particle, verb ending and joining word in it.
 - "typed": a kanji that means something else but sounds the same (暑い for 熱い) is a "style" issue, so the learner sees it without losing marks.
 - Never report kana instead of kanji, spacing, punctuation, numerals or romaji spelling.
 - If the learner replaces a name in brackets with any name, that is correct.
@@ -39,11 +40,12 @@ ISSUES
 List only real issues, each with the exact wording, a replacement, how each of those two sounds in hiragana, and a short reason.
 - kind "error": wrong grammar, conjugation, particle or word.
 - kind "register": wrong level for this listener.
-- kind "style": correct already, but another wording is more common. Style is optional advice and never counts against the learner.
+- kind "style": correct already, but another wording is more common. Style is optional advice and never counts against the learner. If a Japanese adult would not form the phrase that way, it is an "error", however small and however clear the meaning: a missing な or an extra の is an error.
 - severity "major": it changes or blocks the meaning, or would offend. severity "minor": still clearly understood. Style is always "minor".
 Do not invent issues. If the answer is fine, return an empty list. When unsure whether something is wrong, use "style".
 
 OTHER FIELDS
+- written: fill this in first. The learner's answer in normal Japanese writing, with kanji and spaces between words. Keep every sound exactly, mistakes included: いくたとき becomes 行くた とき, never 行った とき.
 - meaning: what the answer actually says, in English, including any mistake that changes it.
 - conveys_intent: true if the listener would understand the intended message. False if the meaning is different, opposite, or an essential part is missing, or if the answer is not Japanese.
 - improved: the learner's own sentence with the smallest changes that fix the errors and register issues. If there are none, return the learner's sentence unchanged, in normal Japanese script with the kanji that fit the meaning. Do not swap in the reference. reading is all kana; romaji is lowercase Hepburn.
@@ -58,8 +60,9 @@ const text = { type: 'string' } as const;
 export const GRADE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['meaning', 'conveys_intent', 'issues', 'improved', 'feedback'],
+  required: ['written', 'meaning', 'conveys_intent', 'issues', 'improved', 'feedback'],
   properties: {
+    written: text, // only so the model reads kana properly before judging; not kept
     meaning: text,
     conveys_intent: { type: 'boolean' },
     issues: {

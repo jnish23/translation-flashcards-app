@@ -53,20 +53,21 @@ deleted. Reading it again is harmless because of the version rules above.
 - The grader is told whether the answer was spoken. A correction that sounds the same (暑い for 熱い) is
   dropped for speech, where the transcriber chose the kanji, and becomes a style note for typing.
   `settleIssue` in `server/grade.ts` enforces this, because the prompt alone did not.
+- Spoken answers arrive in hiragana without spaces. The grader fills in `written` first, to read them
+  properly; `parseGrade` drops it.
 - Bump `GRADER_VERSION` when the prompt or schema changes. Run `npm run eval:grader`
   after any change to the prompt, schema or model.
 
 ## Speaking
-- `src/Recorder.tsx` records a clip; `server/transcribe.ts` sends it to `gemini-transcribe-1` in
-  `verbatim` mode with `store: false`. Never send the expected answer or any hint with it, and never
-  use `smart` mode: both hide the learner's mistakes.
+- `src/Recorder.tsx` records a clip; `server/transcribe.ts` sends it to `gemini-helium` with
+  `store: false`, told to write the sounds in hiragana. Dedicated transcribers corrected too many
+  mistakes. Never send the expected answer or any hint with it: that hides the learner's mistakes.
 - The transcript goes into the answer box to be checked before grading. `Attempt.heard` keeps the
   original transcript. A mishearing noticed after grading can be fixed and graded again; only the
   final grade is saved. Practice recordings stay in memory and are never saved.
 - Settings has a speech test (`src/speechPairs.ts`) that measures how often transcription corrects
-  a deliberate mistake. Repeat it if the speech service changes. It can also rerun the saved
-  recordings through the general models in `RIVALS`, which are told to write sounds in hiragana.
-  Never put a sentence or pattern from the test into that instruction.
+  a deliberate mistake. Repeat it with new sentences if the speech service or its instruction
+  changes. Never put a sentence or pattern from the test into that instruction.
 
 ## Japanese content
 Wrong Japanese is the biggest risk. Everything a model writes starts unverified and is

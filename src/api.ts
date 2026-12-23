@@ -1,6 +1,5 @@
 import type { Collection } from './backup.js';
 import { EMPTY, parseCollection } from './backup.js';
-import type { Rival } from './speechPairs.js';
 import type { Grade, GradeRequest, LearningRequest, LearningResult } from './types.js';
 
 export class ApiError extends Error {
@@ -10,8 +9,6 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
-
-export const NOTHING_HEARD = 204;
 
 async function call<T>(name: string, body?: unknown, seconds = 60): Promise<T> {
   let response: Response;
@@ -33,15 +30,15 @@ export const checkSession = () => call('login');
 export const login = (passcode: string) => call('login', { passcode });
 export const gradeAnswer = (request: GradeRequest) => call<Grade>('grade', request, 30);
 
-export async function transcribe(clip: Blob, engine?: Rival): Promise<string> {
+export async function transcribe(clip: Blob): Promise<string> {
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result as string);
     reader.onerror = () => reject(new ApiError(0, 'The recording could not be read. Record it again.'));
     reader.readAsDataURL(clip);
   });
-  const { text } = await call<{ text: string }>('transcribe', { audio: dataUrl.slice(dataUrl.indexOf(',') + 1), type: clip.type, engine }, 30);
-  if (!text) throw new ApiError(NOTHING_HEARD, 'Nothing was heard. Try again a little closer to the phone.');
+  const { text } = await call<{ text: string }>('transcribe', { audio: dataUrl.slice(dataUrl.indexOf(',') + 1), type: clip.type }, 30);
+  if (!text) throw new ApiError(204, 'Nothing was heard. Try again a little closer to the phone.');
   return text;
 }
 
