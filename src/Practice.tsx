@@ -3,9 +3,10 @@ import type { Collection } from './backup';
 import { Card, HearIt, type Result, VerifiedBadge } from './Card';
 import { AUDIENCE_LABEL, mainIssue } from './grading';
 import { Build, Lesson } from './Lesson';
-import { formForToday, formToRefresh, type Pattern } from './patterns';
+import { formForToday, formToRefresh, knownForm, nextForm, type Pattern } from './patterns';
 import { applyRating, attemptedToday, buildQueue, minutesFor } from './schedule';
 import type { Attempt, Item } from './types';
+import { focusNew } from './useAnswer';
 
 const LATER_KEY = 'grammar-later'; // the day the opening grammar was put off, or the refresher was done
 const SAY_KEY = 'say-today'; // the sentence to use in real life, and the day it was suggested
@@ -23,13 +24,14 @@ function goodToday({ items, attempts }: Collection, now = new Date()): Item | un
 const suggested = (): { day: string; id: string } | null => { try { return JSON.parse(localStorage.getItem(SAY_KEY) ?? 'null'); } catch { return null; } };
 
 /** `all` is the phrases with the deleted ones, so that a grammar form the learner deleted is not taught again. */
-export function Practice({ data, all, commit, pulls, asked, onAsked, onFinished, next }: {
+export function Practice({ data, all, commit, pulls, asked, onAsked, skipped, onFinished, next }: {
   data: Collection;
   all: Collection;
   commit: (records: Partial<Collection>) => Promise<boolean>;
   pulls: number; // goes up when another device's work has arrived
   asked: Pattern | null; // a form chosen in Study
   onAsked: () => void; // it has been dealt with
+  skipped: Pattern | null; // the last form marked as known in Study
   onFinished: () => void;
   next: { label: string; go: () => void } | null; // what to offer when the cards are done
 }) {
@@ -45,6 +47,8 @@ export function Practice({ data, all, commit, pulls, asked, onAsked, onFinished,
   const [day, setDay] = useState(today);
   const [queue, setQueue] = useState(() => start());
   const [opener, setOpener] = useState(opening); // decided once, so nothing interrupts a session
+  const [known, setKnown] = useState<Pattern | null>(null); // the learner knew this form, so another is offered
+  const [lastSkipped, setLastSkipped] = useState(skipped);
   const [stale, setStale] = useState(false); // a lesson has just added cards
   const [pulled, setPulled] = useState(pulls);
   const [touched, setTouched] = useState(false); // from then on nothing changes under the learner's hands
@@ -73,6 +77,10 @@ export function Practice({ data, all, commit, pulls, asked, onAsked, onFinished,
     setTouched(!!opener && touched);
     setRepairs(0);
   }
+  if (lastSkipped !== skipped) {
+    setLastSkipped(skipped);
+    if (opener?.pattern === skipped) setOpener(opening());
+  }
   if (pulled !== pulls) {
     setPulled(pulls);
     if (!touched) setStale(true);
@@ -84,7 +92,8 @@ export function Practice({ data, all, commit, pulls, asked, onAsked, onFinished,
     setOpener(opening());
   }
 
-  const done = finished && practised && !opener && !asked;
+  const another = known && !asked && nextForm(all);
+  const done = finished && practised && !opener && !asked && !another;
   useEffect(() => {
     if (!done) return;
     onFinished();
@@ -99,15 +108,29 @@ export function Practice({ data, all, commit, pulls, asked, onAsked, onFinished,
 
   const putOff = () => {
     onAsked();
+    setKnown(null);
     if (asked && asked.id !== opener?.pattern.id) return; // the day's own form is still to come
     localStorage.setItem(LATER_KEY, today);
     setOpener(null);
   };
+  const knowToo = async (form: Pattern) => { if (await commit(knownForm(form, all))) { setKnown(form); setStale(true); } };
   const pattern = asked ?? opener?.pattern;
   const screen = (children: ReactNode) => <div onPointerDownCapture={() => setTouched(true)} onKeyDownCapture={() => setTouched(true)}>{children}</div>;
+  if (another) return screen(
+    <div className="review-card lesson">
+      <h2 ref={focusNew} tabIndex={-1}>You know <span lang={known.register ? undefined : 'ja'}>{known.form}</span></h2>
+      <p>No lesson needed. It comes back once, in a month, to check. Would you like another one?</p>
+      <p className="form-name"><strong lang={another.register ? undefined : 'ja'}>{another.form}</strong></p>
+      <p>{another.meaning}</p>
+      <button className="translate-btn" onClick={() => { setKnown(null); setOpener({ pattern: another, teach: true }); }}>Yes, this one</button>
+      <button className="show-answer-btn" onClick={() => void knowToo(another)}>I know that one too</button>
+      <button className="show-answer-btn" onClick={putOff}>No more grammar today</button>
+    </div>,
+  );
   if (pattern && (asked || opener?.teach)) {
-    return screen(<Lesson key={pattern.id} pattern={pattern} data={all} commit={commit} onLater={putOff} onDone={(missed) => {
+    return screen(<Lesson key={pattern.id} pattern={pattern} data={all} commit={commit} onLater={putOff} onKnown={() => { onAsked(); setKnown(pattern); setStale(true); }} onDone={(missed) => {
       onAsked();
+      setKnown(null);
       setPractised(true);
       if (missed) setQueue((q) => [...q, { id: missed.id, item_id: missed.item_id, repeat: true }]);
       setStale(true);

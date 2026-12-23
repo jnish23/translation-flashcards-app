@@ -1,7 +1,7 @@
 import type { Collection } from './backup.js';
 import { hiragana } from './grading.js';
 import { attemptedToday, knownIds, NEW_PER_DAY } from './schedule.js';
-import { KANJI, MEANINGS, PARTS, USES, WORDS } from './stories.js';
+import { ACCEPT, KANJI, MEANINGS, PARTS, USES, WORDS } from './stories.js';
 import type { Item } from './types.js';
 import { findWords, type Word } from './words.js';
 
@@ -9,15 +9,16 @@ export interface Dictionary {
   words: Map<string, Word[]>; // by first kanji
   kanji: Record<string, [meaning: string, readings: string, grade: number, rank: number]>;
   parts: Record<string, string>;
+  meanings: Record<string, string>; // more of them, by kanji or word id, to accept when typed
 }
 
 /** Large, so it is only loaded when the kanji section is opened. */
 export async function loadDictionary(): Promise<Dictionary> {
-  const [words, kanji, parts] = await Promise.all([import('./data/words.json'), import('./data/kanji.json'), import('./data/parts.json')]);
-  return dictionary(words.default as Word[], kanji.default as unknown as Dictionary['kanji'], parts.default);
+  const [words, kanji, parts, meanings] = await Promise.all([import('./data/words.json'), import('./data/kanji.json'), import('./data/parts.json'), import('./data/meanings.json')]);
+  return dictionary(words.default as Word[], kanji.default as unknown as Dictionary['kanji'], parts.default, meanings.default);
 }
 
-export function dictionary(list: Word[], kanji: Dictionary['kanji'], parts: Dictionary['parts']): Dictionary {
+export function dictionary(list: Word[], kanji: Dictionary['kanji'], parts: Dictionary['parts'], meanings: Dictionary['meanings'] = {}): Dictionary {
   const words = new Map<string, Word[]>();
   const firstKanji = new Map<string, string>();
   for (const [id, text, ...rest] of list) {
@@ -27,7 +28,7 @@ export function dictionary(list: Word[], kanji: Dictionary['kanji'], parts: Dict
     const same = words.get(word[1][0]);
     if (same) same.push(word); else words.set(word[1][0], [word]);
   }
-  return { words, kanji, parts };
+  return { words, kanji, parts, meanings };
 }
 
 /** Something to learn. The item is what will be saved once it is started. */
@@ -36,6 +37,7 @@ export interface Subject {
   needs: string[]; // subject ids to know first
   from?: Item; // the phrase it was found in
   also: string[]; // other readings to accept
+  means: string[]; // meanings to accept, besides the one shown
   uses: Item[]; // a radical: kanji built with it. A kanji: words that use it.
 }
 
@@ -91,15 +93,16 @@ export function subjectsFrom(cards: Item[], dict: Dictionary): Subject[] {
     if (subjects.has(id)) return;
     const now = new Date().toISOString();
     subjects.set(id, {
-      needs: [], also: [], uses: [], ...rest,
+      needs: [], also: [], uses: [], ...rest, means: [fields.prompt, ACCEPT[fields.kanji] ?? '', ...rest.means ?? []],
       item: { id, kind, ...fields, context: '', romaji: '', register: '', audience: null, source: 'starter', source_model: null, pattern: null, verified_by: null, verified_at: null, created_at: now, updated_at: new Date(0).toISOString(), deleted: false }, // so a name or story changed on any device is newer
     });
   }
 
+  const kanjiMeans = (k: string) => [dict.kanji[k]?.[0] ?? '', dict.meanings[k] ?? ''];
   for (const k of teach) {
     const parts = partsOf(k);
-    for (const p of parts) add('part', p, { kanji: p, reading: '', prompt: PARTS[p]?.[0] ?? KANJI[p]?.[1] ?? dict.kanji[p][0], nuance: PARTS[p]?.[1] ?? KANJI[p]?.[2] ?? '' });
-    add('kanji', k, { kanji: k, reading: dict.kanji[k][1], prompt: KANJI[k]?.[1] ?? dict.kanji[k][0], nuance: KANJI[k]?.[2] ?? '' }, { needs: parts.map((p) => `part-${p}`) });
+    for (const p of parts) add('part', p, { kanji: p, reading: '', prompt: PARTS[p]?.[0] ?? KANJI[p]?.[1] ?? dict.kanji[p][0], nuance: PARTS[p]?.[1] ?? KANJI[p]?.[2] ?? '' }, { means: kanjiMeans(p) });
+    add('kanji', k, { kanji: k, reading: dict.kanji[k][1], prompt: KANJI[k]?.[1] ?? dict.kanji[k][0], nuance: KANJI[k]?.[2] ?? '' }, { needs: parts.map((p) => `part-${p}`), means: kanjiMeans(k) });
     const kanji = subjects.get(`kanji-${k}`)!;
     for (const p of parts) subjects.get(`part-${p}`)!.uses.push(kanji.item);
     for (const { word: [id, text, reading, meaning, , also], from } of waiting.get(k) ?? []) {
@@ -107,7 +110,7 @@ export function subjectsFrom(cards: Item[], dict: Dictionary): Subject[] {
       if (!needs.every((n) => subjects.has(n))) continue; // it comes with the last of its kanji
       const built = needs.map((n) => subjects.get(n)!.item);
       const story = WORDS[text] ?? (built.length === 1 ? built[0].nuance : built.map((i) => `${i.kanji} (${i.prompt})`).join(' + '));
-      add('word', id, { kanji: text, reading, prompt: MEANINGS[text] ?? meaning, nuance: story }, { needs, from, also: also?.split('、') ?? [] });
+      add('word', id, { kanji: text, reading, prompt: MEANINGS[text] ?? meaning, nuance: story }, { needs, from, also: also?.split('、') ?? [], means: [meaning, dict.meanings[id.split('-')[0]] ?? ''] });
       for (const n of needs) subjects.get(n)!.uses.push(subjects.get(`word-${id}`)!.item);
     }
   }
@@ -118,6 +121,38 @@ export function subjectsFrom(cards: Item[], dict: Dictionary): Subject[] {
 export function readingFits(typed: string, item: Item, also: string[] = []): boolean {
   const readings = item.kind === 'kanji' ? item.reading.split('、').flatMap((r) => [r.split('.')[0], r.replace('.', '')]) : [item.reading, ...also];
   return readings.some((r) => hiragana(r) === hiragana(typed));
+}
+
+export type Fit = 'right' | 'close' | 'wrong';
+
+/** Bare words, so that "To put in!" is "put in", "arrive" is "arrive at", and "friends" is "friend". */
+const bare = (s: string) => s.normalize('NFKC').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().replace(/^((to|be|a|an|the) )+(?=.)/, '').replace(/ (at|of|to|with)$/, '').replace(/(?<=[a-z]{3})s$/, '');
+
+/** Every way to type a list of meanings. What is in brackets may be left out: "(public) park". */
+function waysToSay(meanings: string): string[] {
+  const short = meanings.replace(/\([^()]*(\([^()]*\)[^()]*)*\)/g, ' ');
+  return [...meanings.split(';'), ...short.split(';'), ...short.split(/[;,]/)].map(bare).filter(Boolean);
+}
+
+/** How many letters to add, drop, change or swap with the one beside it. */
+function slips(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => i || j));
+  for (let j = 0; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + Number(a[i - 1] !== b[j - 1]));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+
+/** Checks a typed meaning. "close" is probably a slip of the finger, like stream or stem for steam. */
+export function meaningFits(typed: string, means: string[]): Fit {
+  const said = waysToSay(typed);
+  const ways = means.flatMap(waysToSay);
+  if (said.some((s) => ways.includes(s))) return 'right';
+  if (!said.length || /[\u3040-\u30ff]/.test(typed)) return 'close'; // the Japanese keyboard was still on
+  const allowed = (way: string) => (way.length < 3 ? 0 : way.length < 6 ? 1 : 2);
+  return said.some((s) => ways.some((way) => slips(s, way) <= allowed(way))) ? 'close' : 'wrong';
 }
 
 /** What to teach next: a few a day, only when its parts are known, and nothing while reviews are waiting. */

@@ -5,12 +5,12 @@ import { PATTERNS, patternItems } from '../src/patterns';
 import { applyRating, knownIds, knownSchedule, newSchedule } from '../src/schedule';
 import { starterItems } from '../src/starter';
 import { KANJI, PARTS, USES } from '../src/stories';
-import { dictionary, nextLessons, readingFits, subjectsFrom } from '../src/subjects';
+import { dictionary, meaningFits, nextLessons, readingFits, subjectsFrom } from '../src/subjects';
 import type { Attempt, Item, Schedule } from '../src/types';
 import { findWords } from '../src/words';
 
 const json = (name: string) => JSON.parse(readFileSync(new URL(`../src/data/${name}.json`, import.meta.url), 'utf8'));
-const dict = dictionary(json('words'), json('kanji'), json('parts'));
+const dict = dictionary(json('words'), json('kanji'), json('parts'), json('meanings'));
 const card = (kanji: string, reading: string, fields: Partial<Item> = {}): Item => ({ ...starterItems()[0], id: kanji, source: 'ai', kanji, reading, ...fields });
 const words = (kanji: string, reading: string) => findWords(kanji, reading, dict.words).map((w) => w[1]);
 
@@ -76,6 +76,17 @@ test('typed readings: any one for a kanji, its own for a word, and other diction
   assert.ok(!fits('食', 'のむ'));
   assert.ok(fits('食べる', 'たべる') && !fits('食べる', 'た') && !fits('食べる', ''));
   assert.ok(fits('明日', 'あした') && fits('明日', 'あす') && !fits('明日', 'きょう'));
+});
+
+test('typed meanings: other wordings are right, a slip gets another chance, another word is wrong', () => {
+  const all = subjectsFrom(everything, dict);
+  const fit = (text: string, kind: string, typed: string) => meaningFits(typed, all.find((x) => x.item.kanji === text && x.item.kind === kind)!.means);
+  for (const typed of ['steam', ' Steam!', 'the steam']) assert.equal(fit('气', 'part', typed), 'right', typed);
+  for (const typed of ['stream', 'stem', 'staem', 'すてあm', 'きりょう']) assert.equal(fit('气', 'part', typed), 'close', typed);
+  for (const typed of ['water', 'person', 'air']) assert.equal(fit('气', 'part', typed), 'wrong', typed);
+  for (const [text, typed] of [['肉', 'meat'], ['入れる', 'put in'], ['公園', 'park'], ['公園', 'public park'], ['着る', 'wear'], ['気をつける', 'careful'], ['犬', 'dog'], ['大きい', 'large, big'], ['十', '10']]) assert.equal(fit(text, 'word', typed), 'right', `${text} ${typed}`);
+  assert.equal(fit('大', 'kanji', 'pig'), 'close'); // short words are close to many others: a second try costs nothing
+  for (const { item, means } of all) assert.equal(meaningFits(item.prompt, means), 'right', item.id);
 });
 
 test('a listed word with several readings says which one, and two spellings of one entry are two cards', () => {

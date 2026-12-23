@@ -1,11 +1,12 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
 import type { Collection } from './backup';
-import { type Dictionary, loadDictionary, nextLessons, readingFits, type Subject, subjectsFrom } from './subjects';
+import { type Dictionary, loadDictionary, meaningFits, nextLessons, readingFits, type Subject, subjectsFrom } from './subjects';
 import { romajiToKana, typedKana } from './romaji';
 import { applyRating, buildQueue, knownIds, knownSchedule, newSchedule } from './schedule';
 import { say } from './speech';
 import type { Item, Rating, Schedule } from './types';
+import { focusNew } from './useAnswer';
 
 type Commit = (records: Partial<Collection>) => Promise<boolean>;
 type Kind = NonNullable<Item['kind']>;
@@ -15,15 +16,19 @@ const KIND: Record<Kind, [name: string, what: string]> = {
   kanji: ['Kanji', 'One character, with a meaning and its readings'],
   word: ['Vocabulary', 'A real word you can say'],
 };
-const QUESTION: Record<Kind, string> = { part: 'What is this radical called?', kanji: 'What does this kanji mean? Type any one of its readings.', word: 'What does this word mean? Type how you say it.' };
-const RATINGS: [Rating, string][] = [['again', 'Again'], ['hard', 'Hard'], ['good', 'Good']];
+const ASK_MEANING: Record<Kind, string> = { part: 'What is this radical called?', kanji: 'What does this kanji mean?', word: 'What does this word mean?' };
 
-const HOW = <p className="input-hint"><strong>Radicals</strong> are the pieces, <strong>kanji</strong> are built from them, and <strong>vocabulary</strong> is the words that use those kanji. Each one unlocks once you have remembered its pieces on a later day. Kanji from your own phrases come first, then other everyday ones, starting with those that are the most useful for the least work. The names and stories were written by an AI model: they are memory pictures, not real history, and you can change them.</p>;
+/** The card answered last, so that its grade can be looked at again and changed. */
+interface Answered { item: Item; before: Schedule; at: Date; meaning: string; reading: string; missed: string; graded: Rating; rating: Rating }
+
+const HOW = <p className="input-hint"><strong>Radicals</strong> are the pieces, <strong>kanji</strong> are built from them, and <strong>vocabulary</strong> is the words that use those kanji. Each one unlocks once you have remembered its pieces on a later day. Kanji from your own phrases come first, then other everyday ones, starting with those that are the most useful for the least work. The names and stories were written by an AI model: they are memory pictures, not real history, and you can change them. You type each answer in English, and how it is said in romaji or kana. It is graded for you, and a likely typing slip gets a second try.</p>;
 
 /** Radicals, then kanji, then vocabulary. `cards` are the phrases already saved. */
 export function Kanji({ cards, study, commit }: { cards: Item[]; study: Collection; commit: Commit }) {
   const [dict, setDict] = useState<Dictionary | null>(null);
   const [failed, setFailed] = useState(false);
+  const [last, setLast] = useState<Answered | null>(null);
+  const [looking, setLooking] = useState(false); // at the last answer, not at the next card
   useEffect(() => { loadDictionary().then(setDict, () => setFailed(true)); }, []);
   const subjects = useMemo(() => (dict ? subjectsFrom(cards, dict) : []), [cards, dict]);
 
@@ -39,10 +44,48 @@ export function Kanji({ cards, study, commit }: { cards: Item[]; study: Collecti
   const known = <Known subjects={subjects} study={study} commit={commit} />;
   const item = quiz && study.items.find((i) => i.id === quiz.item_id);
 
+  const left = due.length + lessons.length * 2 + fresh.length;
+
+  const record = (a: Answered, scheduled: boolean, schedule: Schedule) => commit({
+    schedules: [schedule],
+    attempts: [{ id: crypto.randomUUID(), schedule_id: a.before.id, item_id: a.item.id, at: new Date().toISOString(), answer: [a.meaning, a.reading].filter(Boolean).join(' / '), heard: null, grade: null, suggested: a.graded, rating: a.rating, disputed: a.rating !== a.graded, scheduled, was_new: !a.before.last_review }],
+  });
+
+  /** A right answer goes straight on to the next card. A wrong one shows what it should have been. */
+  async function answered(a: Answered) {
+    setLast(a);
+    setLooking(a.rating === 'again');
+    const saved = await record(a, true, applyRating(a.before, a.rating, a.at));
+    if (!saved) { setLast(last); setLooking(false); }
+    return saved;
+  }
+
+  /** Worked out again from before the answer. One review more than the first grade, so it replaces it on every device. */
+  async function regrade(a: Answered, rating: Rating) {
+    const now = study.schedules.find((s) => s.id === a.before.id) ?? a.before;
+    const changed = { ...a, rating };
+    if (!await record(changed, false, { ...applyRating(a.before, rating, a.at), reviews: now.reviews + 1 })) return;
+    setLast(changed);
+    setLooking(false);
+  }
+
+  if (last && looking) return (
+    <div className="kanji-view">
+      <Answer last={last} item={study.items.find((i) => i.id === last.item.id) ?? last.item} left={left} subject={subjects.find((s) => s.item.id === last.item.id)} subjects={subjects} study={study} commit={commit}
+        onNext={() => setLooking(false)} onRegrade={(rating) => regrade(last, rating)} />
+    </div>
+  );
+
   return (
     <div className="kanji-view">
+      {last && (
+        <div className="last-answer">
+          <p role="status" className={`verdict verdict--${last.rating}`}>{last.rating === 'good' ? '✓' : '✗'} <span lang="ja">{last.item.kanji}</span> {last.item.prompt}{last.item.kind === 'word' && <span lang="ja">（{last.item.reading}）</span>}</p>
+          <button className="export-btn" onClick={() => setLooking(true)}>Back</button>
+        </div>
+      )}
       {firstTime && <>{HOW}{known}</>}
-      {quiz && item ? <Quiz key={quiz.id} item={item} schedule={quiz} left={due.length + lessons.length * 2 + fresh.length} subject={subjects.find((s) => s.item.id === item.id)} subjects={subjects} study={study} commit={commit} />
+      {quiz && item ? <Quiz key={quiz.id} item={item} schedule={quiz} left={left} subject={subjects.find((s) => s.item.id === item.id)} onAnswer={answered} />
         : lessons[0] ? <Lesson key={lessons[0].item.id} subject={lessons[0]} left={lessons.length} subjects={subjects} study={study} commit={commit} />
         : <div className="review-empty"><div className="review-empty__icon" aria-hidden="true">✓</div><h2>Nothing more today</h2><p>New ones unlock as you remember these.</p></div>}
       {!firstTime && known}
@@ -81,50 +124,71 @@ function Lesson({ subject, left, subjects, study, commit }: { subject: Subject; 
   );
 }
 
-function Quiz({ item, schedule, subject, left, subjects, study, commit }: { item: Item; schedule: Schedule; subject?: Subject; left: number; subjects: Subject[]; study: Collection; commit: Commit }) {
-  const [typed, setTyped] = useState('');
-  const [shown, setShown] = useState(false);
+function Quiz({ item, schedule, subject, left, onAnswer }: { item: Item; schedule: Schedule; subject?: Subject; left: number; onAnswer: (a: Answered) => Promise<boolean> }) {
+  const [meaning, setMeaning] = useState('');
+  const [reading, setReading] = useState('');
+  const [slip, setSlip] = useState<'' | 'meaning' | 'reading'>(''); // what looked like a typing slip
   const [saving, setSaving] = useState(false);
-  const answer = useRef<HTMLHeadingElement>(null);
-  const id = useId();
-  useEffect(() => { if (shown) answer.current?.focus(); }, [shown]);
-  // The dictionary may have gained readings since this card was saved.
-  const right = readingFits(typed, { ...item, reading: subject?.item.reading ?? item.reading }, subject?.also);
-  const wrong = !!typed && !right;
+  const meaningBox = useRef<HTMLInputElement>(null);
+  const readingBox = useRef<HTMLInputElement>(null);
+  const spoken = item.kind !== 'part';
+  const typing = { className: 'input-textarea', autoComplete: 'off', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: false };
 
-  async function rate(rating: Rating) {
+  async function grade(rating: Rating, said = reading, missed = '') {
     setSaving(true);
-    const saved = await commit({
-      schedules: [applyRating(schedule, rating)],
-      attempts: [{ id: crypto.randomUUID(), schedule_id: schedule.id, item_id: item.id, at: new Date().toISOString(), answer: typed, heard: null, grade: null, suggested: wrong ? 'again' : null, rating, disputed: wrong && rating !== 'again', scheduled: true, was_new: !schedule.last_review }],
-    });
-    if (!saved) setSaving(false);
+    if (!await onAnswer({ item, before: schedule, at: new Date(), meaning: meaning.trim(), reading: said, missed, graded: rating, rating })) setSaving(false);
+  }
+
+  function check(e: FormEvent) {
+    e.preventDefault();
+    if (!meaning.trim()) return meaningBox.current?.focus();
+    if (spoken && !reading.trim()) return readingBox.current?.focus();
+    const said = romajiToKana(reading).trim();
+    setReading(said);
+    const means = meaningFits(meaning, [item.prompt, ...subject?.means ?? []]);
+    // The dictionary may have gained readings since this card was saved.
+    const says = !spoken || readingFits(said, { ...item, reading: subject?.item.reading ?? item.reading }, subject?.also) ? 'right' : /[a-z]/i.test(said) ? 'close' : 'wrong';
+    if (means === 'right' && says === 'right') return void grade('good', said);
+    if (slip || means === 'wrong' || says === 'wrong') return void grade('again', said, [means !== 'right' && 'meaning', says !== 'right' && 'reading'].filter(Boolean).join(' and '));
+    setSlip(means === 'close' ? 'meaning' : 'reading');
+    (means === 'close' ? meaningBox : readingBox).current?.focus();
   }
 
   return (
     <div className="review-card kanji-card">
       <KindBanner kind={item.kind!} count={`${left} left`} />
       <p className="kanji-card__glyph" lang="ja">{item.kanji}</p>
-      {!shown ? (
-        <form className="answer-form" onSubmit={(e) => { e.preventDefault(); setTyped(romajiToKana(typed).trim()); setShown(true); }}>
-          <label htmlFor={id} className="input-label">{QUESTION[item.kind!]}</label>
-          {item.kind !== 'part' && (
-            <input id={id} className="input-textarea" lang="ja" maxLength={50} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} autoFocus
-              placeholder="Romaji turns into hiragana" value={typed} onChange={(e) => setTyped(typedKana(e.target, e.nativeEvent as InputEvent))} />
-          )}
-          <button className="show-answer-btn">{typed ? 'Check' : 'Show answer'}</button>
-        </form>
-      ) : (
-        <>
-          <h2 ref={answer} tabIndex={-1}>{item.prompt}</h2>
-          {typed && <p className={`verdict verdict--${right ? 'good' : 'again'}`}><span lang="ja">{typed}</span> {right ? 'is right.' : 'is not a reading of this. Choose Again, unless it was only a typing slip.'}</p>}
-          <Details item={item} subject={subject} subjects={subjects} study={study} />
-          <div className="review-rating" role="group" aria-label={typed ? 'Did you know the meaning too?' : 'How did it go?'}>
-            {RATINGS.map(([value, label]) => <button key={value} className={`rating-btn rating-btn--${value}`} disabled={saving} onClick={() => void rate(value)}>{label}</button>)}
-          </div>
-          <EditStory item={item} onSave={(next) => void commit({ items: [next] })} />
-        </>
-      )}
+      <form className="answer-form" noValidate onSubmit={check}>
+        <label className="input-label">{ASK_MEANING[item.kind!]}
+          <input ref={meaningBox} {...typing} lang="en" maxLength={100} autoFocus enterKeyHint={spoken ? 'next' : 'done'} placeholder="In English" value={meaning} onChange={(e) => setMeaning(e.target.value)} />
+        </label>
+        {spoken && (
+          <label className="input-label">{item.kind === 'word' ? 'How do you say it?' : 'Any one of its readings'}
+            <input ref={readingBox} {...typing} lang="ja" maxLength={50} enterKeyHint="done" placeholder="Romaji turns into hiragana" value={reading} onChange={(e) => setReading(typedKana(e.target, e.nativeEvent as InputEvent))} />
+          </label>
+        )}
+        {slip && <p role="alert" className="verdict verdict--hard">Close. Is there a typing slip in the {slip}? Try once more.</p>}
+        <button className="translate-btn" disabled={saving}>Check</button>
+        <button type="button" className="show-answer-btn" disabled={saving} onClick={() => void grade('again')}>I don't know</button>
+      </form>
+    </div>
+  );
+}
+
+/** What the answer should have been. Shown after a mistake, and by "Back". */
+function Answer({ last, item, left, subject, subjects, study, commit, onNext, onRegrade }: { last: Answered; item: Item; left: number; subject?: Subject; subjects: Subject[]; study: Collection; commit: Commit; onNext: () => void; onRegrade: (rating: Rating) => Promise<void> }) {
+  const [saving, setSaving] = useState(false);
+  const good = last.rating === 'good';
+  return (
+    <div className="review-card kanji-card">
+      <KindBanner kind={item.kind!} count={`${left} left`} />
+      <p className="kanji-card__glyph" lang="ja">{item.kanji}</p>
+      <h2 ref={focusNew} tabIndex={-1}>{item.prompt}</h2>
+      <p className={`verdict verdict--${last.rating}`}>{good ? 'Marked right.' : last.missed ? `Wrong ${last.missed}.` : 'Marked wrong.'} {last.meaning || last.reading ? <>You typed: {last.meaning} <span lang="ja">{last.reading}</span></> : 'You did not know it.'}</p>
+      <button className="translate-btn" disabled={saving} onClick={onNext}>Next</button>
+      <button className="show-answer-btn" disabled={saving} onClick={() => { setSaving(true); void onRegrade(good ? 'again' : 'good').finally(() => setSaving(false)); }}>{good ? 'Mark it wrong instead' : 'I was right, mark it right'}</button>
+      <Details item={item} subject={subject} subjects={subjects} study={study} />
+      <EditStory item={item} onSave={(next) => void commit({ items: [next] })} />
     </div>
   );
 }

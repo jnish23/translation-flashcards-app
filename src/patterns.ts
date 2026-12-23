@@ -1,7 +1,7 @@
 import { toRomaji } from 'wanakana';
 import type { Collection } from './backup.js';
 import { hiragana } from './grading.js';
-import { buildQueue, dueReviews, knownIds, newSchedule } from './schedule.js';
+import { buildQueue, dueReviews, knownIds, knownSchedule, newSchedule } from './schedule.js';
 import type { Audience, Item, Schedule } from './types.js';
 
 /** One word to change into the form. `also` holds other right answers, in kana. */
@@ -492,6 +492,13 @@ export function startPattern(pattern: Pattern, data: Pick<Collection, 'items' | 
   return { items, schedules: schedules.filter((s) => !data.schedules.some((have) => have.id === s.id)) };
 }
 
+/** What to save for a form the learner knows already: one sentence, to check in a month. */
+export function knownForm(pattern: Pattern, data: Pick<Collection, 'items' | 'schedules'>, now = Date.now()): { items: Item[]; schedules: Schedule[] } {
+  const id = `pattern-${pattern.id}-${TRY + 1}`;
+  const items = startPattern(pattern, data, now).items.filter((i) => i.id === id);
+  return { items, schedules: data.schedules.some((s) => s.item_id === id) ? [] : [knownSchedule(id, 'production', new Date(now))] };
+}
+
 /** How far a drill has got. `remembered` counts sentences said correctly again on a later day. */
 export function progressOf(pattern: Pattern, { items, schedules }: Pick<Collection, 'items' | 'schedules'>) {
   const known = knownIds(schedules);
@@ -513,11 +520,10 @@ export const learning = (data: Pick<Collection, 'items' | 'schedules'>) => PATH.
 const MAX_LEARNING = 3; // forms at once
 const MAX_DUE = 14; // reviews in the day, done or waiting. Both were chosen by simulation: see PROGRESS.md
 
-/** Forms met today. One sentence saved = already known; more = a lesson. */
-function metToday(items: Item[], now: Date) {
+/** Has there been a lesson today? One sentence of a form saved = already known; more = a lesson. */
+function taughtToday(items: Item[], now: Date) {
   const today = items.filter((i) => i.pattern && new Date(i.created_at).toDateString() === now.toDateString());
-  const forms = new Set(today.map((i) => i.pattern));
-  return { forms: forms.size, taught: today.length > forms.size };
+  return today.length > new Set(today.map((i) => i.pattern)).size;
 }
 
 /** A form skipped because its one sentence was right, and that sentence has since been forgotten. It needs its lesson after all. */
@@ -530,11 +536,10 @@ function lapsed({ items, attempts }: Collection): Pattern | undefined {
   });
 }
 
-/** What Practice opens with: the next form, unless the learner has enough on already. At most one lesson, or two forms already known, a day. */
+/** What Practice opens with: the next form, unless the learner has enough on already. At most one lesson a day. Forms already known do not count. */
 export function formForToday(data: Collection, now = new Date()): Pattern | null {
   const { items, schedules, attempts } = data;
-  const { forms, taught } = metToday(items, now);
-  if (taught || forms > 1) return null;
+  if (taughtToday(items, now)) return null;
   const reviewed = attempts.filter((a) => a.scheduled && !a.was_new && new Date(a.at).toDateString() === now.toDateString()).length;
   if (reviewed + dueReviews(items, schedules, attempts, now).length > MAX_DUE) return null;
   const form = lapsed(data) ?? (learning(data).length < MAX_LEARNING ? nextForm(data) : null);
@@ -547,7 +552,7 @@ export function formForToday(data: Collection, now = new Date()): Pattern | null
 
 /** On a day without a new form: one whose latest answer was a miss in the last couple of days, to build again. */
 export function formToRefresh({ items, attempts }: Collection, now = new Date()): Pattern | null {
-  if (metToday(items, now).forms) return null;
+  if (taughtToday(items, now)) return null;
   const of = new Map(items.filter((i) => i.pattern && !i.deleted).map((i) => [i.id, i.pattern]));
   const seen = new Set<string | null>();
   for (const a of [...attempts].sort((x, y) => y.at.localeCompare(x.at))) {

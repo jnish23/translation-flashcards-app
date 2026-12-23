@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hintFor, ratingFor } from '../src/grading';
-import { formForToday, formToRefresh, makeFits, nextForm, PATH, PATTERNS, patternItems, progressOf, requiredForm, startPattern, TRY } from '../src/patterns';
+import { formForToday, formToRefresh, knownForm, makeFits, nextForm, PATH, PATTERNS, patternItems, progressOf, requiredForm, startPattern, TRY } from '../src/patterns';
 import { buildQueue, knownSchedule, newSchedule } from '../src/schedule';
 import { starterItems } from '../src/starter';
 import { type Collection, parseBackup, serializeBackup } from '../src/backup';
@@ -86,8 +86,8 @@ const teach = (data: Collection, day: number, form = nextForm(data)!): Collectio
   return { ...data, items: [...data.items, ...added.items], schedules: [...data.schedules, ...added.schedules] };
 };
 const know = (data: Collection, day: number, form = nextForm(data)!): Collection => {
-  const item = patternItems(form, at(day).getTime())[TRY];
-  return { ...data, items: [...data.items, item], schedules: [...data.schedules, knownSchedule(item.id, 'production', at(day))] };
+  const added = knownForm(form, data, at(day).getTime());
+  return { ...data, items: [...data.items, ...added.items], schedules: [...data.schedules, ...added.schedules] };
 };
 const naide = [1, 2, 3, 4].map((n) => `pattern-naide-${n}`);
 
@@ -99,13 +99,13 @@ test('a lesson puts two sentences in today, the one it ends with first, and the 
   assert.deepEqual(progressOf(PATTERNS[0], data), { state: 'learning', remembered: 0, total: 4 });
 });
 
-test('one lesson a day; up to two forms already known; and never more than three being learned', () => {
+test('one lesson a day, however many forms are known already; and never more than three being learned', () => {
   assert.equal(formForToday(none, at(0))?.id, 'naide');
   const known = know(none, 0);
   assert.equal(progressOf(PATTERNS[0], known).state, 'done'); // one sentence is enough
   assert.equal(formForToday(known, at(0))?.id, 'temoii');
-  assert.equal(formForToday(know(known, 0), at(0)), null);
-  assert.equal(formForToday(know(known, 0), at(1))?.id, 'chadame');
+  assert.equal(formForToday(know(known, 0), at(0))?.id, 'chadame');
+  assert.equal(formForToday(teach(know(known, 0), 0), at(0)), null); // the lesson ends it for the day
   let data = teach(none, 0);
   assert.equal(formForToday(data, at(0)), null);
   data = teach(teach(data, 1), 2);

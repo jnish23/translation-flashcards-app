@@ -8,9 +8,11 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 3. **"I couldn't say it"**: built 2026-12-22, on the preview. In Translate, "Save for later" keeps a note offline; "Find the Japanese" looks it up, and saving an option turns the note into a card. Phrases can send 15 unverified sentences at a time to someone, and the Japanese can be corrected there. The home-screen icon has a long-press shortcut. Not yet tried on a phone.
 4. **Grammar and register drills**: built 2026-12-22, on the preview. Extended the same day: 22 grammar forms taught one at a time (see "Grammar path"), and 4 "same message, different listener" sets, 100 sentences in all. Any of them can also be added by hand. A grammar drill has to be answered with its form: another natural answer is praised, then asked for again.
 5. **Role-play**: built 2026-12-22, on the preview. Six scenes in Study (three with a toddler, two with another parent, one with a friend). Nothing is corrected until the end, then each line is reviewed and can be saved as a card. Conversations are not saved.
-6. **Kanji and vocabulary**: built 2026-12-22, on the preview. Reworked the same day after the learner's feedback: every card says Radical, Kanji or Vocabulary, in its own colour; there is everyday vocabulary beyond the learner's own phrases; and readings are typed. See "Kanji".
+6. **Kanji and vocabulary**: built 2026-12-22, on the preview. Reworked the same day after the learner's feedback: every card says Radical, Kanji or Vocabulary, in its own colour; there is everyday vocabulary beyond the learner's own phrases; and answers are typed. See "Kanji".
 
-**Second round, 2026-12-23** (built, not pushed): the learner found the grammar overwhelming and asked for up to ten improvements. See "Second round" below.
+**Second round, 2026-12-23** (on the preview): the learner found the grammar overwhelming and asked for up to ten improvements. See "Second round" below.
+
+**Third round, 2026-12-23** (built, not pushed), both asked for by the learner: a grammar form already known can be swapped for another, and kanji cards are typed and graded by the app.
 
 ## Decisions
 - 2026-12-22: Partial rebuild approved. Kept React, Vite, the PWA and Vercel. Replaced storage, scheduling and the browser-held API keys.
@@ -106,7 +108,7 @@ Notes on `gemini-transcribe-1`: 18 of 30 deliberate mistakes survived (60%). Non
 ## Waiting for the learner
 To approve:
 - `npm run eval:grader` and `npm run eval:roleplay`: 124 and 6 calls to Claude, paid from the API credit.
-- Pushing the second round to the preview.
+- Pushing the third round to the preview.
 - Production, after the checks under "Before the first deployment".
 
 To try on the phone, on the preview:
@@ -115,12 +117,12 @@ To try on the phone, on the preview:
 3. Phrases: send some sentences to someone to check, and correct one by hand.
 4. Practice: the new grammar lesson. Does it feel lighter, and is a new form about every two days right? Does fixing a mistake aloud before seeing the answer help, or slow you down?
 5. Study: a role-play by voice. Does the reply come fast enough, does it sound like a toddler or a parent, and is the review fair?
-6. Study, Kanji: mark the kanji you know, then try a few days of it. Are the three kinds of card clear, does typing the reading help, and is 5 new a day right?
+6. Study, Kanji: mark the kanji you know, then try a few days of it. Are the three kinds of card clear, is typing both the meaning and the reading too much, how often is a right meaning marked wrong, and is 5 new a day right?
 
 Japanese for a person to check: 40 starter sentences, 100 drill sentences and their notes (`src/patterns.ts`), 6 role-play openers (`src/scenes.ts`), the readings and meanings in the kanji stories (`src/stories.ts`), and the message that asks someone to check (`askText` in `src/exportAnki.ts`).
 
 ## Grammar path (2026-12-22, reworked 2026-12-23)
-- Practice opens with one form at most, chosen by the app. First the learner tries a sentence with it. Right: the form is known, there is no lesson, and it is checked in a month (two such forms a day at most). Otherwise: guess what a sentence means, see how it is built, change three words, say a new sentence. The other sentences follow over the next days and become review.
+- Practice opens with one form at most, chosen by the app. First the learner tries a sentence with it. Right: the form is known, there is no lesson, and it is checked in a month. "I know this already" does the same without trying. Either way another form is offered, as often as the learner likes: only a lesson ends the day's grammar. In Study, "I know this, show me another" swaps the suggestion on the spot. Otherwise: guess what a sentence means, see how it is built, change three words, say a new sentence. The other sentences follow over the next days and become review.
 - A new form waits while 3 are being learned, or when more than 14 reviews are due or done that day, or when its sentences do not fit in the day. A form is learned when more than half its sentences are remembered on a later day (3 days of FSRS stability).
 - A form skipped as known gets its lesson if it is forgotten later. A form missed in the last two days can open a day as a short refresher (simulated: a quarter of days at 85% right, three quarters at 75%).
 - Study shows the next form, those being learned, and a folded list of all. Any form can be started by hand.
@@ -153,11 +155,14 @@ Built all at once at the learner's request; the reviewer would have paused for a
 - Data: KANJIDIC2 and JMdict through jmdict-simplified 3.6.2+20261221203755, and KanjiVG r20260714, downloaded with the learner's permission. Their checksums matched GitHub's. Sources, licences and how to update: `src/data/README.md`. The app shows the credits under Study, Kanji.
 - Order: radicals always before the kanji that use them, and a kanji's vocabulary as soon as all its kanji are taught. Kanji from the learner's own phrases and drills come first, then the starter set, then other everyday ones. Within each group: how often it is needed, divided by how many radicals it takes.
 - Why not school order: Japanese children already speak the words, and school years follow writing, not use. Why not plain frequency: the list in KANJIDIC2 is from newspapers (国, 党, 政), and learning a kanji before its pieces wastes the pieces. The closest study found (Loach and Wang 2016, Chinese) puts pieces first and follows frequency, but by calculation only, with no learners. Xu, Chang and Perfetti (2014) found that beginners remembered characters better when those sharing a radical were taught together; read as an abstract only. Nothing found compares school order with others for adults learning Japanese.
-- Typed readings: a word needs its own reading (or another the dictionary gives); a kanji accepts any one of its readings; a radical has none. Checked on the device, so it is free and works offline. In a study of 81 first-year students (Aoyama, abstract only), those who learned meaning and pronunciation kept the meaning better than those who learned the meaning alone. The meaning is still self-graded.
+- Typed meanings (2026-12-23): radicals need their name, kanji and words a meaning and a reading. Accepted: the meaning shown, the learner's own wording, every meaning in the dictionaries (`src/data/meanings.json`), and a short list in `ACCEPT` (`src/stories.ts`). One letter off (two in words of six or more) counts as a likely slip and gives one more try. Short words are close to many others, so a wrong word sometimes gets a second try too.
+- Grading is Good or Again, never Hard. Right goes on to the next card; wrong first shows the answer. "Back" reopens the last card, where the grade can be changed. The change is added to the log as an unscheduled attempt, and the schedule is worked out again from before the answer.
+- Typed readings: a word needs its own reading (or another the dictionary gives); a kanji accepts any one of its readings; a radical has none. Checked on the device, so it is free and works offline. In a study of 81 first-year students (Aoyama, abstract only), those who learned meaning and pronunciation kept the meaning better than those who learned the meaning alone.
 - With every drill added there are 172 radicals, 242 kanji and 352 words. Names and stories were written by an AI model and reviewed by a second one, which also found six words taught with the wrong one of several readings (本 as もと). A test now refuses a listed word whose reading is unclear. No person has checked them. WaniKani and Heisig were only compared from memory.
 - Any other everyday kanji in a phrase works too, with KanjiVG's own parts, but starts without a story. The learner can write one.
 - It has its own allowance, 25 reviews and 5 new a day, so it never takes room from speaking. In a simulation with 9 in 10 right and 70% of the kanji already known, everything is met in about 5 months, at about 21 cards a day.
 
 Limits:
 - Words are found by matching a dictionary of common words, so rare words, names, and most single kanji inside a longer run (昼 in お昼食べよう) are left out.
-- A correct typed reading says nothing about the meaning: the learner still has to be honest about that.
+- A good meaning that is in none of the lists is marked wrong. "I was right, mark it right" corrects it, and adding the word under "Change the meaning or story" (after a semicolon) makes it count from then on.
+- A near miss in a reading (きょ for きょう) is wrong, not a slip, because long and small sounds are what is being learned. Only leftover Latin letters count as a slip.

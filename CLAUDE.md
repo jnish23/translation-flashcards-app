@@ -85,7 +85,7 @@ deleted. Reading it again is harmless because of the version rules above.
 ## Study
 - `src/patterns.ts`: the drills. Item ids come from the pattern id and the position, so never rename an id or reorder
   examples; add new ones at the end. Changed wording does not reach cards already added. The order of the forms is the
-  grammar path, `PATH`, with the tone sets woven in. `formForToday` decides whether Practice opens with a form (limits: `MAX_LEARNING`, `MAX_DUE`), `formToRefresh` whether with a refresher.
+  grammar path, `PATH`, with the tone sets woven in. `formForToday` decides whether Practice opens with a form (limits: `MAX_LEARNING`, `MAX_DUE`), `formToRefresh` whether with a refresher. `knownForm` is what a form marked as known saves: one sentence, checked in a month.
   `make` holds the words to change in a lesson, `wrong` the false meanings.
 - `src/Lesson.tsx`: the steps of a lesson. No card is added until the learner has said a sentence, so a lesson left early is simply offered again.
 - Situations (`server/situation.ts`, `src/Situation.tsx`): one call writes sentences, a second only rejects, never rewrites.
@@ -102,7 +102,8 @@ deleted. Reading it again is harmless because of the version rules above.
 - A card is saved only once it is started. Its id comes from the kanji, the part or the JMdict word id, so never change them.
 - `src/stories.ts`: original names and stories. Never copy WaniKani's. A story may only use names in `PARTS` or `KANJI`.
   `USES` lists the everyday vocabulary for each kanji. A test fails if a built-in sentence brings in a kanji without a story.
-- `readingFits` checks typed readings on the device. No API call.
+- `meaningFits` and `readingFits` check typed answers on the device. No API call. `meaningFits` says `close` for a likely typing slip, which gets one more try.
+- The app grades: Good or Again. `regrade` (behind "Back") applies the new rating to the schedule from before the answer, with one review more so that it wins in `VERSION`, and logs an attempt with `scheduled: false`.
 - `src/data/*.json` is generated: see its README for licences and updating. Keep the credits on screen.
 
 ## Japanese content

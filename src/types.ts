@@ -103,7 +103,7 @@ export interface Attempt {
   suggested: Rating | null; // what the grader said, kept when disputed
   rating: Rating;
   disputed: boolean;
-  scheduled: boolean; // false = same-day repeat, practice only
+  scheduled: boolean; // false = same-day repeat, practice only; or, for a kanji card, its grade changed afterwards
   was_new: boolean;
 }
 

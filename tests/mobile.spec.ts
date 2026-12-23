@@ -694,29 +694,57 @@ test('kanji: skip known ones, meet a new one, change its story, answer it, and l
   await expect(page.locator('.kanji-card h2')).toHaveCount(0); // the answer is hidden
   while (await glyph.textContent() !== first) {
     const shown = await glyph.textContent();
-    await page.getByRole('button', { name: 'Show answer' }).click();
-    await page.getByRole('button', { name: 'Again' }).click();
+    await page.getByRole('button', { name: "I don't know" }).click();
+    await expect(page.getByText('You did not know it.')).toBeVisible();
+    await page.getByRole('button', { name: 'Next' }).click();
     await expect(glyph).not.toHaveText(shown!);
   }
-  await page.getByRole('button', { name: 'Show answer' }).click();
-  await expect(page.getByText('My own picture')).toBeVisible();
+  // The meaning is typed. A slip gets one more try, and a right answer moves on by itself.
+  const name = (await stored(page, 'items')).find((i) => i.kind && i.kanji === first)!.prompt as string;
+  const meaning = page.getByRole('textbox', { name: 'What does this kanji mean?' });
+  await expect(meaning).toBeFocused();
+  await page.getByRole('textbox', { name: 'Any one of its readings' }).fill('いち');
+  await meaning.fill(`${name}x`);
+  await meaning.press('Enter');
+  await expect(page.getByText('Close. Is there a typing slip in the meaning?')).toBeVisible();
+  expect((await stored(page, 'attempts')).filter((a) => a.item_id === `kanji-${first}`)).toHaveLength(0);
   await page.screenshot({ path: 'screenshots/kanji-quiz.png' });
-  await page.getByRole('button', { name: 'Good' }).click();
-  await expect.poll(async () => (await stored(page, 'attempts')).length).toBeGreaterThan(0);
+  await meaning.fill(name);
+  await meaning.press('Enter');
+  await expect(glyph).not.toHaveText(first!);
+  const strip = page.locator('.last-answer');
+  await expect(strip).toContainText(`✓ ${first} ${name}`);
+  // Back: the grade can be changed, and changed again, without a second review of the card.
+  const schedule = async () => (await stored(page, 'schedules')).find((s) => s.id === `kanji-${first}`)!;
+  const good = await schedule();
+  await strip.getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByText('My own picture')).toBeVisible();
+  await page.getByRole('button', { name: 'Mark it wrong instead' }).click();
+  await expect(strip).toContainText('✗');
+  expect((await schedule()).stability).toBeLessThan(good.stability as number);
+  await strip.getByRole('button', { name: 'Back' }).click();
+  await page.screenshot({ path: 'screenshots/kanji-back.png' });
+  await page.getByRole('button', { name: 'I was right, mark it right' }).click();
+  await expect(strip).toContainText('✓');
+  expect(await schedule()).toEqual({ ...good, reviews: 3 });
+  expect((await stored(page, 'attempts')).filter((a) => a.item_id === `kanji-${first}`).map((a) => a.scheduled).sort()).toEqual([false, false, true]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  // A word: a wrong reading, then the right one.
+  // A word: its meaning and its reading. Enter goes to the box still empty.
   await expect(page.locator('.kind--word strong')).toHaveText('Vocabulary');
   const word = await glyph.textContent();
-  const reading = (await stored(page, 'items')).find((i) => i.kind === 'word' && i.kanji === word)!.reading as string;
-  const box = page.getByRole('textbox', { name: /Type how you say it/ });
+  const { reading, prompt } = (await stored(page, 'items')).find((i) => i.kind === 'word' && i.kanji === word) as { reading: string; prompt: string };
+  await page.getByRole('textbox', { name: 'What does this word mean?' }).fill(prompt);
+  await page.keyboard.press('Enter');
+  const box = page.getByRole('textbox', { name: 'How do you say it?' });
+  await expect(box).toBeFocused();
   await box.pressSequentially('sakana');
   await expect(box).toHaveValue('さかな');
   await page.getByRole('button', { name: 'Check', exact: true }).click();
-  await expect(page.getByText('is not a reading of this')).toBeVisible();
+  await expect(page.getByText('Wrong reading. You typed:')).toBeVisible();
   await expect(page.locator('.reference__japanese')).toContainText(reading);
   await page.screenshot({ path: 'screenshots/kanji-word.png', fullPage: true });
-  await page.getByRole('button', { name: 'Again' }).click();
-  await expect.poll(async () => (await stored(page, 'attempts')).find((a) => a.answer === 'さかな')).toMatchObject({ suggested: 'again', rating: 'again', disputed: false });
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(async () => (await stored(page, 'attempts')).find((a) => a.answer === `${prompt} / さかな`)).toMatchObject({ suggested: 'again', rating: 'again', disputed: false });
   await page.getByText('How this works, sources and licences').click();
   await expect(page.getByRole('link', { name: 'KanjiVG' })).toBeVisible();
 
@@ -777,7 +805,7 @@ test('today\'s grammar: try it, understand it, build it, say it, and it becomes 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('forms already known are skipped by saying one sentence, two a day at most, and any day can go without', async ({ page }) => {
+test('forms already known are skipped, another is offered each time, and any day can go without', async ({ page }) => {
   await page.route('**/api/grade', (route) => route.fulfill({ json: grade({ uses_required_form: true }) }));
   await withLessons(page);
   for (const prompt of ["Don't run inside the shop.", 'You can take your shoes off here.']) {
@@ -785,7 +813,11 @@ test('forms already known are skipped by saying one sentence, two a day at most,
     await page.getByLabel('Your answer').fill('はい');
     await page.getByRole('button', { name: 'Check my answer' }).click();
     await page.getByRole('button', { name: 'Next' }).click();
+    await expect(page.getByRole('heading', { name: 'You know' })).toBeFocused();
+    if (prompt.startsWith("Don't")) await page.getByRole('button', { name: 'Yes, this one' }).click();
   }
+  await page.screenshot({ path: 'screenshots/grammar-another.png' });
+  await page.getByRole('button', { name: 'No more grammar today' }).click();
   await expect(page.locator('.review-card__prompt')).toHaveText("It's hot, so blow on it."); // straight to the cards
   expect((await stored(page, 'schedules')).filter((s) => String(s.id).startsWith('pattern'))).toMatchObject([{ reviews: 1, stability: 30 }, { reviews: 1, stability: 30 }]);
 
@@ -795,6 +827,29 @@ test('forms already known are skipped by saying one sentence, two a day at most,
   await expect(page.locator('.review-session').getByText('5 left')).toBeVisible();
   await page.reload();
   await expect(page.locator('.review-session').getByText('5 left')).toBeVisible();
+});
+
+test('a form can be marked as known without trying it, in Practice and in Study', async ({ page }) => {
+  await withLessons(page);
+  await expect(page.locator('.review-card__prompt')).toHaveText("Don't run inside the shop.");
+  // In Study the next one takes its place, and Practice does not open with the old one.
+  await tab(page, 'Study');
+  await page.getByRole('button', { name: 'Grammar', exact: true }).click();
+  await expect(page.locator('.form-name')).toHaveText('〜ないで');
+  await page.getByRole('button', { name: 'I know this, show me another' }).click();
+  await expect(page.locator('.form-name')).toHaveText('〜てもいい');
+  await page.screenshot({ path: 'screenshots/grammar-next.png', fullPage: true });
+  await tab(page, 'Practice');
+  await expect(page.locator('.review-card__prompt')).toHaveText('You can take your shoes off here.');
+  await page.getByRole('button', { name: 'I know this already' }).click();
+  await expect(page.getByRole('heading', { name: 'You know 〜てもいい' })).toBeVisible();
+  await page.getByRole('button', { name: 'I know that one too' }).click();
+  await expect(page.getByRole('heading', { name: 'You know 〜ちゃだめ' })).toBeVisible();
+  await page.getByRole('button', { name: 'Yes, this one' }).click(); // a tone set, which has no try first
+  await expect(page.locator('.lesson h2')).toBeVisible();
+  expect((await stored(page, 'schedules')).filter((s) => String(s.id).startsWith('pattern'))).toHaveLength(3);
+  expect(await stored(page, 'attempts')).toHaveLength(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('a hint, then a sentence to say for real, and the next day it can be practised again', async ({ page }) => {

@@ -857,7 +857,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, .import-label:focus-
 .kanji-card h2 { margin:0; text-align:center; }
 .kanji-card__glyph { font-size:clamp(3rem, 20vw, 5.5rem); line-height:1.2; text-align:center; color:var(--text-h); overflow-wrap:anywhere; }
 .kanji-card__parts { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; }
+.kanji-card .input-label { display:grid; }
 .kanji-card .input-label input { margin-top:4px; }
+.last-answer { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.last-answer p { margin:0; font-size:1rem; overflow-wrap:anywhere; }
 .kanji-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(44px,1fr)); gap:6px; margin:12px 0; }
 .kanji-grid button, .kanji-grid span { display:grid; place-items:center; min-height:44px; font-size:1.3rem; }
 .kanji-grid--known { opacity:.45; }

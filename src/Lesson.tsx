@@ -3,9 +3,9 @@ import { AnswerInput } from './AnswerInput';
 import type { Collection } from './backup';
 import { Card, HearIt, PatternParts, type Result } from './Card';
 import { hiragana } from './grading';
-import { type Make, makeFits, type Pattern, patternItems, SAY, startPattern, TRY } from './patterns';
+import { type Make, makeFits, knownForm, type Pattern, patternItems, progressOf, SAY, startPattern, TRY } from './patterns';
 import { romajiToKana } from './romaji';
-import { applyRating, attemptedToday, knownSchedule } from './schedule';
+import { applyRating, attemptedToday } from './schedule';
 import type { Attempt, Item, Schedule } from './types';
 import { focusNew, useAnswer } from './useAnswer';
 
@@ -22,7 +22,7 @@ const logged = (result: Result, item: Item, scheduled: boolean, was_new = true):
  * One grammar form: try it first, and only then be taught. Understand one sentence, change three words, say a new sentence.
  * Tone drills have no words to change, and knowing one listener's version says nothing about the others, so they skip those steps.
  */
-export function Lesson({ pattern, data, commit, onDone, onLater }: { pattern: Pattern; data: Collection; commit: Commit; onDone: (missed?: Schedule) => void; onLater: () => void }) {
+export function Lesson({ pattern, data, commit, onDone, onKnown, onLater }: { pattern: Pattern; data: Collection; commit: Commit; onDone: (missed?: Schedule) => void; onKnown: () => void; onLater: () => void }) {
   const [items] = useState(() => patternItems(pattern));
   const [step, setStep] = useState<'try' | 'hear' | 'rule' | 'make' | 'say'>(() => {
     if (pattern.register) return 'rule';
@@ -30,6 +30,9 @@ export function Lesson({ pattern, data, commit, onDone, onLater }: { pattern: Pa
     return data.items.some((i) => i.pattern === pattern.id && !i.deleted) || data.attempts.some((a) => a.item_id === items[TRY].id) ? 'hear' : 'try';
   });
   const later = <button className="show-answer-btn" onClick={onLater}>Not today</button>;
+  const known = progressOf(pattern, data).state === 'new' && (
+    <button className="show-answer-btn" onClick={() => void commit(knownForm(pattern, data)).then((saved) => { if (saved) onKnown(); })}>I know this already</button>
+  );
 
   if (step === 'try') return (
     <>
@@ -42,11 +45,12 @@ export function Lesson({ pattern, data, commit, onDone, onLater }: { pattern: Pa
           return true;
         }
         // Said correctly without help: no lesson, one check in a month.
-        const known = startPattern(pattern, data).items.filter((i) => i.id === items[TRY].id);
-        if (!await commit({ attempts, items: known, schedules: data.schedules.some((s) => s.item_id === items[TRY].id) ? [] : [knownSchedule(items[TRY].id, 'production')] })) return false;
+        if (!await commit({ attempts, ...knownForm(pattern, data) })) return false;
         onDone();
+        onKnown();
         return true;
       }} />
+      {known}
       {later}
     </>
   );
@@ -88,6 +92,7 @@ export function Lesson({ pattern, data, commit, onDone, onLater }: { pattern: Pa
           </>
         )}
       </div>
+      {known}
       {later}
     </>
   );

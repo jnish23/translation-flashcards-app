@@ -460,6 +460,16 @@ export const MEANINGS: Record<string, string> = {
   '着る': 'to put on, to wear', '椅子': 'chair', '寝る': 'to go to bed, to sleep', '撮る': 'to take (a photo)', '降る': 'to fall (rain, snow)', '店': 'shop', '前': 'before, in front', '冷たい': 'cold (to the touch)',
 };
 
+/** Answers a learner would type that the dictionary words differently. Accepted, never shown. */
+export const ACCEPT: Record<string, string> = {
+  '見': 'look; watch', '生': 'live; be born; raw', '病気': 'sick; ill', '病': 'sick', '好き': 'like; love', '貝': 'shell; shellfish', '下手': 'bad; bad at; poor at', '上手': 'good; good at', '痛い': 'hurt; ouch', '気': 'feeling; spirit',
+  '混む': 'crowded; busy', '混': 'crowded', '出かける': 'go out; head out', '一緒に': 'together', '全然': 'not at all', '寝坊': 'oversleep; sleep in', '楽': 'easy', '休む': 'rest; take a break', '休み': 'day off; holiday; break', '早い': 'early; fast',
+  '元気': 'healthy; well; energetic', '大変': 'hard; tough', '初めて': 'first time', '間に合う': 'be in time; make it', '怖い': 'scared', '寒い': 'cold', '眠い': 'sleepy; tired', '不便': 'inconvenient', '住まう': 'live', '寝不足': 'not enough sleep; sleep deprived',
+  '急に': 'suddenly', '付ける': 'turn on; put on', '片付ける': 'tidy; clean up; put away', '散歩': 'walk; take a walk', '勉強': 'study; studying', '練習': 'practice; practise', '予定': 'plan; schedule', '特に': 'especially', '安心': 'relief; relieved', '調子': 'condition',
+  '気をつける': 'watch out; take care', '迎える': 'pick up; welcome', '忘れ物': 'forgotten item; something forgotten; lost property', '菓子': 'snack; candy', '作文': 'essay', '知らせる': 'let someone know; inform; tell', '起こす': 'wake up; wake someone up',
+  '保育園': 'daycare; nursery; preschool', '越す': 'cross', '切手': 'stamp', '招待': 'invite; invitation',
+};
+
 /** Everyday words that use each kanji, in the order worth learning. `text:reading` picks one of several readings. */
 export const USES: Record<string, string> = {
   '熱': '熱い 熱', '子': '子ども 女の子 男の子', '食': '食べる 食べ物 食事', '自': '自分 自転車', '分': '分かる 半分', '靴': '靴 靴下', '今': '今 今日 今年', '週': '今週 来週 毎週', '末': '週末', '一': '一つ 一番', '緒': '一緒に',

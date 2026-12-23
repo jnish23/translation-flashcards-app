@@ -35,6 +35,7 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
   const [section, setSection] = useState<Section>('talk');
   const [scene, setScene] = useState<Scene | null>(null);
   const [asked, setAsked] = useState<Pattern | null>(null); // a grammar form chosen in Study, for Practice to teach
+  const [skipped, setSkipped] = useState<Pattern | null>(null); // a form marked as known in Study, for Practice not to open with
   const [restores, setRestores] = useState(0); // a restore starts a new practice session
 
   /** Saves first, then shows. Returns false, with a message on screen, if the device refused. */
@@ -143,8 +144,8 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
           </div>
         )}
         {/* These two stay mounted, so looking something up does not lose an answer or a conversation. */}
-        <div hidden={view !== 'practice'}><Practice key={restores} data={live} all={all} commit={commit} pulls={pulls} asked={asked} onAsked={() => setAsked(null)} onFinished={() => void backUp()} next={next} /></div>
-        <div hidden={view !== 'study'}><Study data={data} live={live} study={study} commit={commit} section={section} onSection={setSection} scene={scene} onScene={setScene} onTeach={(p) => { setAsked(p); setView('practice'); }} /></div>
+        <div hidden={view !== 'practice'}><Practice key={restores} data={live} all={all} commit={commit} pulls={pulls} asked={asked} onAsked={() => setAsked(null)} skipped={skipped} onFinished={() => void backUp()} next={next} /></div>
+        <div hidden={view !== 'study'}><Study data={data} live={live} study={study} commit={commit} section={section} onSection={setSection} scene={scene} onScene={setScene} onKnown={setSkipped} onTeach={(p) => { setAsked(p); setView('practice'); }} /></div>
         {view === 'translate' && <Learn data={live} notes={notes} commit={commit} />}
         {view === 'phrases' && <Phrases data={{ ...live, items: live.items.filter((i) => i.kanji) }} commit={commit} />}
         {view === 'settings' && <Settings data={data} commit={commit} onSignedIn={() => void backUp()} onRestored={() => setRestores((n) => n + 1)} />}
