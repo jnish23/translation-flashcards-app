@@ -862,3 +862,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, .import-label:focus-
 .kanji-grid button, .kanji-grid span { display:grid; place-items:center; min-height:44px; font-size:1.3rem; }
 .kanji-grid--known { opacity:.45; }
 .kanji-grid--learning { border-bottom:3px solid var(--accent); }
+.kind { padding:10px 14px; border-radius:10px; }
+.kind strong { font-size:1.05rem; }
+.kind p { margin:0; font-size:.88rem; }
+.kind .review-counter { float:right; color:inherit; }
+.kind--part { background:#d8efe9; color:#17554a; }
+.kind--kanji { background:#e3e7f8; color:#344684; }
+.kind--word { background:#fbe6cf; color:#7a4310; }
+.lesson { display:grid; gap:14px; line-height:1.6; }
+.lesson h2, .lesson p { margin:0; }
+.kanji-card__uses { display:grid; gap:6px; margin:6px 0 0; padding:0; list-style:none; }
+@media (prefers-color-scheme:dark) {
+  .kind--part { background:#1d4038; color:#a5e0d0; }
+  .kind--kanji { background:#303b57; color:#b9c8f3; }
+  .kind--word { background:#4d3519; color:#f3cb9a; }
+}

@@ -57,8 +57,8 @@ export function buildQueue(items: Item[], schedules: Schedule[], attempts: Attem
   const today = midnight(now).getTime();
   const done = attempts.filter((a) => a.scheduled && new Date(a.at).getTime() >= today);
   const seen = attemptedToday(attempts, now); // one direction would give away the other
-  const starter = new Map(items.map((i) => [i.id, i.source === 'starter' && !i.pattern]));
-  const open = schedules.filter((s) => starter.has(s.item_id) && !seen.has(s.item_id) && new Date(s.due_date) <= now);
+  const rank = new Map(items.map((i) => [i.id, i.pattern ? 0 : i.source === 'starter' ? 2 : 1]));
+  const open = schedules.filter((s) => rank.has(s.item_id) && !seen.has(s.item_id) && new Date(s.due_date) <= now);
   const oncePerItem = (s: Schedule) => !seen.has(s.item_id) && !!seen.add(s.item_id);
 
   const room = Math.max(0, DAILY_CAP + extra - done.length);
@@ -71,8 +71,8 @@ export function buildQueue(items: Item[], schedules: Schedule[], attempts: Attem
   const newLeft = Math.max(0, NEW_PER_DAY + extra - done.filter((a) => a.was_new).length);
   const fresh = open
     .filter((s) => !s.last_review)
-    // Phrases and drills you chose yourself come before the starter set.
-    .sort((a, b) => Number(starter.get(a.item_id)) - Number(starter.get(b.item_id))
+    // A form just taught has to be used the same day. Then your own phrases, and the starter set last.
+    .sort((a, b) => rank.get(a.item_id)! - rank.get(b.item_id)!
       || a.created_at.localeCompare(b.created_at))
     .filter(oncePerItem);
   return [...due, ...fresh.slice(0, Math.min(newLeft, room - due.length))];
@@ -106,4 +106,15 @@ export function migrateCards(cards: LegacyCard[]): { items: Item[]; schedules: S
 
 export function newSchedule(item_id: string, direction: Schedule['direction'], now: string): Schedule {
   return { id: crypto.randomUUID(), item_id, direction, stability: null, difficulty: null, last_review: null, reviews: 0, due_date: now, created_at: now };
+}
+
+export const KNOWN = 3; // days of FSRS stability: reached by remembering it again on a later day
+
+export function knownIds(schedules: Schedule[]): Set<string> {
+  return new Set(schedules.filter((s) => (s.stability ?? 0) >= KNOWN).map((s) => s.item_id));
+}
+
+/** For something already known: no lesson, one check in a month. */
+export function knownSchedule(item_id: string, direction: Schedule['direction'] = 'recognition', now = new Date()): Schedule {
+  return { ...newSchedule(item_id, direction, now.toISOString()), id: item_id, stability: 30, difficulty: 5, last_review: now.toISOString(), reviews: 1, due_date: midnight(now, 30).toISOString() };
 }

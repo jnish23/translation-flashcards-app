@@ -77,7 +77,8 @@ deleted. Reading it again is harmless because of the version rules above.
 
 ## Study
 - `src/patterns.ts`: the drills. Item ids come from the pattern id and the position, so never rename an id or reorder
-  examples; add new ones at the end. Changed wording does not reach cards already added.
+  examples; add new ones at the end. Changed wording does not reach cards already added. The order of the forms is the
+  grammar path: `formForToday` decides when Practice opens with the next lesson. A drill's new sentences come before other new cards.
 - `src/scenes.ts` and `server/roleplay.ts`: role-play. The server keeps nothing: the app sends the scene id and the
   conversation each time. Replies must never correct the learner; the review at the end does.
 - The review uses the grader's rules (`JUDGING`) and `settleIssue`. Run `npm run eval:roleplay` after changing either prompt.
@@ -86,9 +87,12 @@ deleted. Reading it again is harmless because of the version rules above.
 
 ## Kanji (`src/Kanji.tsx`)
 - `src/words.ts` finds dictionary words in a phrase, using its reading to choose. `src/subjects.ts` puts parts, kanji and
-  words in teaching order and decides what unlocks: something is known at 3 days of FSRS stability.
+  words in teaching order (reasons in PROGRESS.md) and decides what unlocks: something is known at 3 days of FSRS
+  stability (`knownIds` in `src/schedule.ts`). On screen a part is a "Radical" and a word is "Vocabulary".
 - A card is saved only once it is started. Its id comes from the kanji, the part or the JMdict word id, so never change them.
 - `src/stories.ts`: original names and stories. Never copy WaniKani's. A story may only use names in `PARTS` or `KANJI`.
+  `USES` lists the everyday vocabulary for each kanji. A test fails if a built-in sentence brings in a kanji without a story.
+- `readingFits` checks typed readings on the device. No API call.
 - `src/data/*.json` is generated: see its README for licences and updating. Keep the credits on screen.
 
 ## Japanese content

@@ -4,10 +4,10 @@ import { AnswerInput } from './AnswerInput';
 import { gradeAnswer } from './api';
 import type { Collection } from './backup';
 import { AUDIENCE_LABEL, ratingFor, soundsDifferent } from './grading';
-import { type Pattern, patternOf, requiredForm } from './patterns';
+import { formForToday, type Pattern, patternItems, patternOf, requiredForm, startPattern } from './patterns';
 import { Playback } from './Recorder';
 import { romajiToKana } from './romaji';
-import { applyRating, attemptedToday, buildQueue } from './schedule';
+import { applyRating, attemptedToday, buildQueue, knownSchedule } from './schedule';
 import { say } from './speech';
 import type { Attempt, Grade, GradeIssue, Item, Rating } from './types';
 import { useAnswer } from './useAnswer';
@@ -49,6 +49,36 @@ export function PatternParts({ pattern }: { pattern: Pattern }) {
       <ol>{pattern.build.map((part) => <li key={part}>{part}</li>)}</ol>
       <p>{pattern.hook}</p>
     </>
+  );
+}
+
+export function Examples({ items }: { items: Item[] }) {
+  return (
+    <ul className="examples">
+      {items.map((i) => (
+        <li key={i.id}>
+          <span lang="ja">{i.kanji}</span>
+          <span>{i.prompt} {i.audience && <span className={`tag tag--${i.audience}`}>{AUDIENCE_LABEL[i.audience]}</span>}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const LATER_KEY = 'grammar-later'; // the day the learner said "not today"
+
+function FormLesson({ pattern, onStart, onKnown, onLater }: { pattern: Pattern; onStart: () => void; onKnown: () => void; onLater: () => void }) {
+  return (
+    <div className="review-card lesson">
+      <p className="review-card__label">New grammar <span className="tag tag--unverified">Unverified</span></p>
+      <h2><span lang="ja">{pattern.form}</span></h2>
+      <p><strong>{pattern.meaning}</strong></p>
+      <PatternParts pattern={pattern} />
+      <Examples items={patternItems(pattern).slice(0, 2)} />
+      <button className="translate-btn" onClick={onStart}>Now let me say one</button>
+      <button className="show-answer-btn" onClick={onKnown}>I know this already</button>
+      <button className="show-answer-btn" onClick={onLater}>Not today</button>
+    </div>
   );
 }
 
@@ -95,11 +125,12 @@ export function Practice({ data, commit, onFinished }: {
   commit: (records: Partial<Collection>) => Promise<boolean>;
   onFinished: () => void;
 }) {
-  const start = (extra = 0): Entry[] => buildQueue(data.items, data.schedules, data.attempts, new Date(), extra).map((s) => ({ id: s.id, item_id: s.item_id, repeat: false }));
+  const start = (extra = 0, { items, schedules, attempts } = data): Entry[] => buildQueue(items, schedules, attempts, new Date(), extra).map((s) => ({ id: s.id, item_id: s.item_id, repeat: false }));
   const today = new Date().toDateString();
   const [day, setDay] = useState(today);
   const [queue, setQueue] = useState(() => start());
   const [practised, setPractised] = useState(false);
+  const [taught, setTaught] = useState(() => localStorage.getItem(LATER_KEY) === today); // no lesson in the middle of a session
 
   // Skip anything deleted since the session was built.
   const left = queue.flatMap((entry) => {
@@ -115,10 +146,27 @@ export function Practice({ data, commit, onFinished }: {
     setDay(today);
     setQueue([...current, ...start().filter((e) => e.item_id !== current[0]?.item_id)]);
     setPractised(false);
+    setTaught(false);
   }
 
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per finished session
   useEffect(() => { if (finished && practised) onFinished(); }, [finished]);
+
+  const form = taught ? null : formForToday(data);
+  if (form) {
+    const { items, schedules } = startPattern(form, data);
+    return (
+      <FormLesson key={form.id} pattern={form}
+        onStart={async () => {
+          if (!await commit({ items, schedules })) return;
+          const next = start(0, { ...data, items: [...data.items, ...items], schedules: [...data.schedules, ...schedules] });
+          setQueue([...next.filter((e) => e.id === schedules[0].id), ...next.filter((e) => e.id !== schedules[0].id)]);
+          setTaught(true);
+        }}
+        onKnown={() => void commit({ items, schedules: items.map((i) => knownSchedule(i.id, 'production')) })}
+        onLater={() => { localStorage.setItem(LATER_KEY, today); setTaught(true); }} />
+    );
+  }
 
   if (finished) {
     const due = start(); // anything saved or restored since the session was built
@@ -146,6 +194,7 @@ export function Practice({ data, commit, onFinished }: {
     };
     if (!await commit({ attempts: [attempt], ...(scheduled && { schedules: [applyRating(schedule, rating)] }) })) return false;
     setPractised(true);
+    setTaught(true);
     setQueue((q) => [...q.filter((e) => e !== entry), ...(rating === 'again' && !entry.repeat ? [{ ...entry, repeat: true }] : [])]);
     return true;
   }

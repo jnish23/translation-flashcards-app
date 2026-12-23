@@ -1,6 +1,6 @@
-import { type ChangeEvent, type ReactNode, useId, useRef } from 'react';
+import { type ReactNode, useId, useRef } from 'react';
 import { Playback, RecordButton } from './Recorder';
-import { romajiToKana } from './romaji';
+import { typedKana } from './romaji';
 import { canRecord } from './speech';
 import type { useAnswer } from './useAnswer';
 
@@ -17,23 +17,6 @@ export function AnswerInput({ input, disabled, onSubmit, children, onError }: {
   const composing = useRef(false);
   const id = useId();
 
-  function type(e: ChangeEvent<HTMLTextAreaElement>) {
-    const box = e.target;
-    const { data, inputType, isComposing } = e.nativeEvent as InputEvent;
-    // A Japanese keyboard does its own converting. Android's English one also "composes", but in plain letters.
-    const japaneseKeyboard = isComposing && /[^ -~]/.test(data ?? '');
-    if (!japaneseKeyboard && !inputType?.startsWith('delete')) {
-      const before = box.value.slice(0, box.selectionStart);
-      const after = box.value.slice(box.selectionStart);
-      const kana = romajiToKana(before, true);
-      if (kana !== before) {
-        box.value = kana + after;
-        box.setSelectionRange(kana.length, kana.length); // otherwise the cursor jumps to the end
-      }
-    }
-    setAnswer(box.value);
-  }
-
   return (
     <form className="answer-form" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
       {canRecord && <RecordButton label={transcribing ? 'Writing down what you said…' : clip ? 'Record again' : 'Speak your answer'} disabled={busy} onClip={(c) => void listen(c)} />}
@@ -46,7 +29,7 @@ export function AnswerInput({ input, disabled, onSubmit, children, onError }: {
         autoFocus={!canRecord || heard !== null || matchMedia('(pointer: fine)').matches}
         value={answer} disabled={busy}
         autoCapitalize="none" autoCorrect="off" spellCheck={false}
-        onChange={type}
+        onChange={(e) => setAnswer(typedKana(e.target, e.nativeEvent as InputEvent))}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }}
         onKeyDown={(e) => {

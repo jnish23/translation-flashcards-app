@@ -1,5 +1,7 @@
 import { toRomaji } from 'wanakana';
-import type { Audience, Item } from './types.js';
+import type { Collection } from './backup.js';
+import { buildQueue, knownIds, newSchedule } from './schedule.js';
+import type { Audience, Item, Schedule } from './types.js';
 
 type Example = [audience: Audience, situation: string, english: string, kanji: string, reading: string, note?: string];
 
@@ -15,6 +17,7 @@ export interface Pattern {
 
 // Written by an AI model and not yet checked by a person, so every card starts as unverified.
 // Ids are saved with cards: never rename one, and only add examples at the end.
+// The order of the grammar forms is the order they are taught in: each one uses only shapes met before it, or explains its own.
 export const PATTERNS: Pattern[] = [
   {
     id: 'naide', form: '〜ないで', meaning: "Please don't",
@@ -47,6 +50,28 @@ export const PATTERNS: Pattern[] = [
       ['child', 'Walking near cars', "You mustn't go out into the road.", '道路に出ちゃだめだよ。', 'どうろにでちゃだめだよ。'],
       ['child', 'Meals: climbing on the furniture', "You mustn't stand on the chair.", '椅子の上に立っちゃだめだよ。', 'いすのうえにたっちゃだめだよ。'],
       ['child', 'Bath time', "You mustn't drink the bath water.", 'お風呂のお湯、飲んじゃだめだよ。', 'おふろのおゆ、のんじゃだめだよ。', 'Hot water is お湯, not 水.'],
+    ],
+  },
+  {
+    id: 'you', form: '〜よう / 〜おう', meaning: "Let's",
+    build: ['う verbs: change the last sound to its お version, then add う: 行く → 行こう', 'る verbs: る becomes よう: 食べる → 食べよう', 'する → しよう, 来る → 来よう'],
+    hook: 'う verbs move to a long お sound: "oh, let\'s!"',
+    examples: [
+      ['child', 'Tidying up', "Let's put the toys away.", 'おもちゃ片付けよう。', 'おもちゃかたづけよう。'],
+      ['child', 'At the zoo', "Let's go and see the giraffe.", 'きりんさん見に行こう。', 'きりんさんみにいこう。'],
+      ['child', 'In the car', "Let's sing together.", '一緒に歌おう。', 'いっしょにうたおう。'],
+      ['friend', 'Saying goodbye', "Let's have lunch together sometime.", '今度一緒にお昼食べよう。', 'こんどいっしょにおひるたべよう。'],
+    ],
+  },
+  {
+    id: 'tekara', form: '〜てから', meaning: 'After doing, and only then',
+    build: ['て form: はく → はいて', 'Add から: はいてから'],
+    hook: 'から is "from": from the point where that is done.',
+    examples: [
+      ['child', 'Bedtime', "Let's read a book after we brush your teeth.", '歯みがきしてから、絵本読もうね。', 'はみがきしてから、えほんよもうね。'],
+      ['child', 'At the front door', "Let's go after you put your socks on.", '靴下はいてから行こうね。', 'くつしたはいてからいこうね。'],
+      ['friend', 'Meeting up in the evening', "I'll come after my kid falls asleep.", '子どもが寝てから行くね。', 'こどもがねてからいくね。', 'Going to where the listener is uses 行く, not 来る.'],
+      ['stranger', 'Small talk about the neighbourhood', 'We moved here after our child was born.', '子どもが生まれてから、引っ越してきました。', 'こどもがうまれてから、ひっこしてきました。'],
     ],
   },
   {
@@ -83,6 +108,39 @@ export const PATTERNS: Pattern[] = [
     ],
   },
   {
+    id: 'tekureru', form: '〜てくれる', meaning: 'Do it for me',
+    build: ['て form: 取る → 取って', 'Add くれる: 取ってくれる', 'Thanking: 取ってくれて、ありがとう'],
+    hook: 'くれる points at me: the kindness comes my way.',
+    examples: [
+      ['child', 'Tidying up together', 'Can you pass me that?', 'それ取ってくれる？', 'それとってくれる？'],
+      ['child', 'After carrying the shopping', 'Thank you for helping.', '手伝ってくれてありがとう。', 'てつだってくれてありがとう。'],
+      ['friend', 'Your hands are full', 'Can you hold this for a second?', 'ちょっとこれ持っててくれる？', 'ちょっとこれもっててくれる？'],
+      ['stranger', 'Leaving the park: their child played with yours', 'Thank you for playing with my child today.', '今日はうちの子と遊んでくれて、ありがとうございました。', 'きょうはうちのことあそんでくれて、ありがとうございました。', 'Past tense, because the playing is over. If the adult had done the playing, 遊んでくださって would be more respectful.'],
+    ],
+  },
+  {
+    id: 'chau', form: '〜ちゃう', meaning: 'End up doing, or do completely',
+    build: ['て form: 忘れる → 忘れて', 'て becomes ちゃう, and で becomes じゃう: 忘れちゃう, 飲んじゃう', 'Usually in the past: 忘れちゃった', 'The full form is 〜てしまう'],
+    hook: 'It is done, and there is no taking it back: "oops", or "all gone".',
+    examples: [
+      ['child', 'A toy slips off the table', 'Oh, it fell.', 'あ、落ちちゃったね。', 'あ、おちちゃったね。'],
+      ['child', 'An empty plate', 'You ate it all up!', '全部食べちゃったね！', 'ぜんぶたべちゃったね！'],
+      ['friend', 'At the till', 'Oh no, I forgot my wallet.', '財布忘れちゃった。', 'さいふわすれちゃった。'],
+      ['stranger', 'Arriving late to meet another parent', "I'm sorry, I'm late.", 'すみません、遅れてしまいました。', 'すみません、おくれてしまいました。', 'With someone you are not close to, the full てしまう fits better.'],
+    ],
+  },
+  {
+    id: 'sugiru', form: '〜すぎる', meaning: 'Too much',
+    build: ['Verb stem: 食べます → 食べすぎる', 'Adjective without い: 熱い → 熱すぎる'],
+    hook: 'すぎる is "to pass by": it went past the right amount.',
+    examples: [
+      ['child', 'After a big dinner', 'You ate too much, huh?', '食べすぎちゃったね。', 'たべすぎちゃったね。'],
+      ['child', 'Running a bath', "It's too hot, so let's wait a bit.", '熱すぎるから、ちょっと待とうね。', 'あつすぎるから、ちょっとまとうね。'],
+      ['child', 'Trying on a hand-me-down', 'This is still too big, huh?', 'これ、まだ大きすぎるね。', 'これ、まだおおきすぎるね。'],
+      ['friend', 'After shopping', 'I bought too much.', '買いすぎちゃった。', 'かいすぎちゃった。'],
+    ],
+  },
+  {
     id: 'sou', form: '〜そう', meaning: 'Looks like, or about to',
     build: ['Adjective without い: おいしい → おいしそう', 'Exceptions: いい → よさそう, ない → なさそう. And かわいそう means "poor thing", not "looks cute"', 'Verb stem: 落ちます → 落ちそう', 'Careful: 寒いそうです, with い kept, means "I hear it is cold"'],
     hook: 'Judging by the look: cut the ending off, because you have not confirmed it yet.',
@@ -102,39 +160,6 @@ export const PATTERNS: Pattern[] = [
       ['child', 'Playing with blocks', 'You can count to ten? Wow!', '十まで数えられるの？すごいね！', 'じゅうまでかぞえられるの？すごいね！'],
       ['friend', 'Making plans', 'Can you come on Saturday?', '土曜日、来られる？', 'どようび、こられる？', 'Many people say 来れる in speech.'],
       ['stranger', 'Filling in a form', "I can't read kanji very well.", '漢字はあまり読めないんです。', 'かんじはあまりよめないんです。'],
-    ],
-  },
-  {
-    id: 'you', form: '〜よう / 〜おう', meaning: "Let's",
-    build: ['う verbs: change the last sound to its お version, then add う: 行く → 行こう', 'る verbs: る becomes よう: 食べる → 食べよう', 'する → しよう, 来る → 来よう'],
-    hook: 'う verbs move to a long お sound: "oh, let\'s!"',
-    examples: [
-      ['child', 'Tidying up', "Let's put the toys away.", 'おもちゃ片付けよう。', 'おもちゃかたづけよう。'],
-      ['child', 'At the zoo', "Let's go and see the giraffe.", 'きりんさん見に行こう。', 'きりんさんみにいこう。'],
-      ['child', 'In the car', "Let's sing together.", '一緒に歌おう。', 'いっしょにうたおう。'],
-      ['friend', 'Saying goodbye', "Let's have lunch together sometime.", '今度一緒にお昼食べよう。', 'こんどいっしょにおひるたべよう。'],
-    ],
-  },
-  {
-    id: 'sugiru', form: '〜すぎる', meaning: 'Too much',
-    build: ['Verb stem: 食べます → 食べすぎる', 'Adjective without い: 熱い → 熱すぎる'],
-    hook: 'すぎる is "to pass by": it went past the right amount.',
-    examples: [
-      ['child', 'After a big dinner', 'You ate too much, huh?', '食べすぎちゃったね。', 'たべすぎちゃったね。'],
-      ['child', 'Running a bath', "It's too hot, so let's wait a bit.", '熱すぎるから、ちょっと待とうね。', 'あつすぎるから、ちょっとまとうね。'],
-      ['child', 'Trying on a hand-me-down', 'This is still too big, huh?', 'これ、まだ大きすぎるね。', 'これ、まだおおきすぎるね。'],
-      ['friend', 'After shopping', 'I bought too much.', '買いすぎちゃった。', 'かいすぎちゃった。'],
-    ],
-  },
-  {
-    id: 'tekara', form: '〜てから', meaning: 'After doing, and only then',
-    build: ['て form: はく → はいて', 'Add から: はいてから'],
-    hook: 'から is "from": from the point where that is done.',
-    examples: [
-      ['child', 'Bedtime', "Let's read a book after we brush your teeth.", '歯みがきしてから、絵本読もうね。', 'はみがきしてから、えほんよもうね。'],
-      ['child', 'At the front door', "Let's go after you put your socks on.", '靴下はいてから行こうね。', 'くつしたはいてからいこうね。'],
-      ['friend', 'Meeting up in the evening', "I'll come after my kid falls asleep.", '子どもが寝てから行くね。', 'こどもがねてからいくね。', 'Going to where the listener is uses 行く, not 来る.'],
-      ['stranger', 'Small talk about the neighbourhood', 'We moved here after our child was born.', '子どもが生まれてから、引っ越してきました。', 'こどもがうまれてから、ひっこしてきました。'],
     ],
   },
   {
@@ -160,14 +185,80 @@ export const PATTERNS: Pattern[] = [
     ],
   },
   {
-    id: 'tekureru', form: '〜てくれる', meaning: 'Do it for me',
-    build: ['て form: 取る → 取って', 'Add くれる: 取ってくれる', 'Thanking: 取ってくれて、ありがとう'],
-    hook: 'くれる points at me: the kindness comes my way.',
+    id: 'houga', form: '〜ほうがいい', meaning: 'You should, it would be better to',
+    build: ['Past plain form: 着る → 着た', 'Add ほうがいい: 着たほうがいい', 'Advising against, use the plain negative: 触らないほうがいい'],
+    hook: 'ほう is "side": the side where you did it is the better one.',
     examples: [
-      ['child', 'Tidying up together', 'Can you pass me that?', 'それ取ってくれる？', 'それとってくれる？'],
-      ['child', 'After carrying the shopping', 'Thank you for helping.', '手伝ってくれてありがとう。', 'てつだってくれてありがとう。'],
-      ['friend', 'Your hands are full', 'Can you hold this for a second?', 'ちょっとこれ持っててくれる？', 'ちょっとこれもっててくれる？'],
-      ['stranger', 'Leaving the park: their child played with yours', 'Thank you for playing with my child today.', '今日はうちの子と遊んでくれて、ありがとうございました。', 'きょうはうちのことあそんでくれて、ありがとうございました。', 'Past tense, because the playing is over. If the adult had done the playing, 遊んでくださって would be more respectful.'],
+      ['child', 'Going out on a cold day', 'You should put your jacket on.', '上着、着たほうがいいよ。', 'うわぎ、きたほうがいいよ。'],
+      ['child', 'Your child reaches for something on the ground', "It's dirty, so you'd better not touch it.", '汚いから、触らないほうがいいよ。', 'きたないから、さわらないほうがいいよ。'],
+      ['friend', 'Your friend sounds ill', 'You should rest today.', '今日は休んだほうがいいよ。', 'きょうはやすんだほうがいいよ。'],
+      ['stranger', 'Asking another parent about a popular event', 'Is it better to book?', '予約したほうがいいですか？', 'よやくしたほうがいいですか？'],
+    ],
+  },
+  {
+    id: 'teoku', form: '〜ておく / 〜とく', meaning: 'Do it ahead, or leave it that way',
+    build: ['て form: 置く → 置いて', 'Add おく: 置いておく', 'In speech ておく becomes とく, and でおく becomes どく: 置いとく, 読んどく'],
+    hook: 'おく is "put": you do it now and leave it in place for later.',
+    examples: [
+      ['child', 'Mealtime: a toy in hand', "Let's leave the toy here.", 'おもちゃ、ここに置いておこうね。', 'おもちゃ、ここにおいておこうね。'],
+      ['child', 'Getting ready to go out', "Let's go to the toilet before we leave.", '出かける前に、トイレ行っとこうね。', 'でかけるまえに、トイレいっとこうね。'],
+      ['friend', 'Planning dinner out', "I'll book the restaurant.", 'お店、予約しとくね。', 'おみせ、よやくしとくね。'],
+      ['stranger', 'Planning a picnic with other parents', "I'll buy the drinks beforehand.", '飲み物は私が買っておきます。', 'のみものはわたしがかっておきます。'],
+    ],
+  },
+  {
+    id: 'nagara', form: '〜ながら', meaning: 'While doing',
+    build: ['Verb stem: 歩きます → 歩き', 'Add ながら: 歩きながら', 'The main action comes last: 歌いながら歩く'],
+    hook: 'One person, two actions at once. The last one is the main one.',
+    examples: [
+      ['child', 'Meals: up from the table', "Don't walk around while you're eating.", '食べながら歩かないでね。', 'たべながらあるかないでね。'],
+      ['child', 'Tidying up', "Let's sing while we tidy up.", '歌いながら片付けよう。', 'うたいながらかたづけよう。'],
+      ['friend', 'Leaving the café', "Let's talk while we walk.", '歩きながら話そう。', 'あるきながらはなそう。'],
+      ['stranger', 'Introducing yourself', "I'm studying Japanese while raising a child.", '子育てをしながら、日本語を勉強しています。', 'こそだてをしながら、にほんごをべんきょうしています。'],
+    ],
+  },
+  {
+    id: 'mitai', form: '〜みたい', meaning: 'It seems, or it is like',
+    build: ['Plain form: 閉まってる → 閉まってるみたい', 'Noun or な adjective, with nothing between: 雨みたい, 元気みたい', 'Before a noun みたいな, before a verb みたいに: 猫みたいな声'],
+    hook: 'You are working it out from what you see or hear. 〜そう is only a first look: 雨が降りそう has not started yet.',
+    examples: [
+      ['child', 'Looking up at the sky', 'That cloud looks like a rabbit.', 'あの雲、うさぎみたいだね。', 'あのくも、うさぎみたいだね。'],
+      ['child', 'You hear drops on the window', 'It seems to be raining outside.', '外、雨みたいだね。', 'そと、あめみたいだね。'],
+      ['friend', 'Cancelling plans', 'It seems my kid has caught a cold.', 'うちの子、風邪ひいたみたい。', 'うちのこ、かぜひいたみたい。'],
+      ['stranger', 'The café shutters are down', "It looks like they're closed today.", '今日はお休みみたいですね。', 'きょうはおやすみみたいですね。'],
+    ],
+  },
+  {
+    id: 'ba', form: '〜ば', meaning: 'If',
+    build: ['う verbs: change the last sound to its え version, then add ば: 押す → 押せば', 'る verbs: る becomes れば: 食べる → 食べれば', 'する → すれば, 来る → 来れば', 'Adjectives: い becomes ければ: 安い → 安ければ. いい → よければ'],
+    hook: 'It answers "what does it take?": do this, and that follows.',
+    examples: [
+      ['child', 'In front of a button door', 'If you press here, it opens.', 'ここを押せば、開くよ。', 'ここをおせば、あくよ。'],
+      ['child', 'Your child is upset at failing', "If you practise, you'll be able to do it.", '練習すれば、できるようになるよ。', 'れんしゅうすれば、できるようになるよ。'],
+      ['friend', 'Meeting at a new place', 'How should I get there?', 'どうやって行けばいい？', 'どうやっていけばいい？'],
+      ['stranger', 'Making plans with another parent', 'If the weather is good, would you like to go to the park tomorrow?', '天気がよければ、明日公園に行きませんか？', 'てんきがよければ、あしたこうえんにいきませんか？'],
+    ],
+  },
+  {
+    id: 'noni', form: '〜のに', meaning: 'Even though',
+    build: ['Plain form: 食べた → 食べたのに', 'Nouns and な adjectives add な: 休みなのに', 'It can end a sentence, with the rest unsaid: 買ったのに…'],
+    hook: 'It carries surprise or disappointment: this is not what you expected.',
+    examples: [
+      ['child', 'Asked for a snack straight after lunch', "You just ate, and you're hungry already?", 'さっき食べたのに、もうおなかすいたの？', 'さっきたべたのに、もうおなかすいたの？'],
+      ['child', 'At the front door in winter', "It's cold, and you don't want your jacket?", '寒いのに、上着いらないの？', 'さむいのに、うわぎいらないの？'],
+      ['friend', 'Complaining about dinner', "I went to the trouble of cooking, and they wouldn't eat it.", 'せっかく作ったのに、食べてくれなかった。', 'せっかくつくったのに、たべてくれなかった。'],
+      ['stranger', 'Small talk at a busy park', "It's crowded even though it's a weekday, isn't it?", '平日なのに、混んでいますね。', 'へいじつなのに、こんでいますね。'],
+    ],
+  },
+  {
+    id: 'saseru', form: '〜せる / 〜させる', meaning: 'Let, or make, someone do',
+    build: ['う verbs: change the last sound to its あ version, then add せる: 飲む → 飲ませる', 'Verbs ending in う use わ: 払う → 払わせる', 'る verbs: る becomes させる: 食べる → 食べさせる', 'する → させる, 来る → 来させる'],
+    hook: 'One form for both "let" and "make". The situation tells you which.',
+    examples: [
+      ['friend', 'Talking about sweets', 'I only let my kid eat sweets on weekends.', 'お菓子は週末だけ食べさせてるよ。', 'おかしはしゅうまつだけたべさせてるよ。'],
+      ['friend', 'Asking your partner', 'Can you give our kid the medicine?', '子どもに薬飲ませてくれる？', 'こどもにくすりのませてくれる？'],
+      ['friend', 'The bill arrives', 'Let me pay today.', '今日は払わせて。', 'きょうははらわせて。'],
+      ['stranger', 'At a craft table at a park event', 'Could you let my child try it too?', 'うちの子にもやらせてもらえますか？', 'うちのこにもやらせてもらえますか？', '〜てもらえますか is a polite request. Word for word: "could I have you let my child do it?"'],
     ],
   },
   {
@@ -228,4 +319,39 @@ export function patternItems(pattern: Pattern, now = Date.now()): Item[] {
     updated_at: new Date(now).toISOString(),
     created_at: new Date(now + i).toISOString(), // a millisecond apart, to keep the order
   }));
+}
+
+/** What to save to start a drill. Ids are fixed, so one added again, or on another phone, keeps its progress. */
+export function startPattern(pattern: Pattern, data: Pick<Collection, 'items' | 'schedules'>, now = Date.now()): { items: Item[]; schedules: Schedule[] } {
+  const items = patternItems(pattern, now).filter((i) => !data.items.some((have) => have.id === i.id && !have.deleted));
+  // A lesson shows the first two sentences, so ask for the others before those.
+  const asked = [...items.slice(2), ...items.slice(0, 2)].filter((i) => !data.schedules.some((s) => s.id === i.id));
+  return { items, schedules: asked.map((i, n) => ({ ...newSchedule(i.id, 'production', new Date(now + n).toISOString()), id: i.id })) };
+}
+
+/** How far a drill has got. `remembered` counts sentences said correctly again on a later day. */
+export function progressOf(pattern: Pattern, { items, schedules }: Pick<Collection, 'items' | 'schedules'>) {
+  const known = knownIds(schedules);
+  const saved = items.filter((i) => i.pattern === pattern.id);
+  const kept = saved.filter((i) => !i.deleted);
+  const remembered = kept.filter((i) => known.has(i.id)).length;
+  // Deleting every sentence also counts as finished with it, so the path does not get stuck.
+  const state = !saved.length ? 'new' : remembered * 2 > kept.length || !kept.length ? 'done' : 'learning';
+  return { state, remembered, total: kept.length } as const;
+}
+
+/** The form to teach next: the first one not started, once most of the one before it is remembered. Older ones may slip without holding it up. */
+export function nextForm(data: Pick<Collection, 'items' | 'schedules'>): Pattern | null {
+  const path = PATTERNS.filter((p) => !p.register);
+  const at = path.findIndex((p) => progressOf(p, data).state === 'new');
+  return at === 0 || (at > 0 && progressOf(path[at - 1], data).state === 'done') ? path[at] : null;
+}
+
+/** The next form, if today's session has room for all its sentences. */
+export function formForToday(data: Collection, now = new Date()): Pattern | null {
+  const form = nextForm(data);
+  if (!form) return null;
+  const added = startPattern(form, data, now.getTime() - 1000); // already due
+  const queue = buildQueue([...data.items, ...added.items], [...data.schedules, ...added.schedules], data.attempts, now);
+  return added.schedules.every((s) => queue.some((q) => q.id === s.id)) ? form : null;
 }

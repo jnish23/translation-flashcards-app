@@ -11,16 +11,16 @@ const read = (name: RegExp) => {
   return readFileSync(join(folder, file), 'utf8');
 };
 
-interface Kanjidic { characters: { literal: string; misc: { grade: number | null }; readingMeaning: { groups: { readings: { type: string; value: string }[]; meanings: { value: string }[] }[] } | null }[] }
-interface JMdict { words: { id: string; kanji: { common: boolean; text: string; tags: string[] }[]; kana: { common: boolean; text: string; appliesToKanji: string[] }[]; sense: { partOfSpeech: string[]; misc: string[]; gloss: { text: string }[] }[] }[] }
+interface Kanjidic { characters: { literal: string; misc: { grade: number | null; frequency: number | null }; readingMeaning: { groups: { readings: { type: string; value: string }[]; meanings: { value: string }[] }[] } | null }[] }
+interface JMdict { words: { id: string; kanji: { common: boolean; text: string; tags: string[] }[]; kana: { common: boolean; text: string; tags: string[]; appliesToKanji: string[] }[]; sense: { partOfSpeech: string[]; misc: string[]; gloss: { text: string }[] }[] }[] }
 
-// KANJIDIC2: the everyday (jōyō) kanji, with two meanings and the readings.
-const kanji: Record<string, [meaning: string, readings: string]> = {};
+// KANJIDIC2: the everyday (jōyō) kanji, with two meanings, the readings, the school grade and the place in a newspaper frequency list.
+const kanji: Record<string, [meaning: string, readings: string, grade: number, rank: number]> = {};
 for (const { literal, misc, readingMeaning } of (JSON.parse(read(/^.*kanjidic2-en.*\.json$/)) as Kanjidic).characters) {
   if (!misc.grade || misc.grade > 8) continue;
   const groups = readingMeaning?.groups ?? [];
   const readings = groups.flatMap((g) => g.readings).filter((r) => r.type === 'ja_on' || r.type === 'ja_kun').map((r) => r.value.replace(/^-|-$/g, ''));
-  kanji[literal] = [groups.flatMap((g) => g.meanings).slice(0, 2).map((m) => m.value).join(', '), [...new Set(readings)].slice(0, 6).join('、')];
+  kanji[literal] = [groups.flatMap((g) => g.meanings).slice(0, 2).map((m) => m.value).join(', '), [...new Set(readings)].slice(0, 10).join('、'), misc.grade, misc.frequency ?? 2501];
 }
 
 // KanjiVG: the first named parts inside each kanji.
@@ -43,14 +43,14 @@ for (const [, code, body] of read(/^.*kanjivg.*\.xml$/).matchAll(/<kanji id="kvg
 
 // JMdict: common words that start with a kanji (not phrases such as 雨が降る), and how each one changes when conjugated.
 const HAN = /\p{Script=Han}/u;
-const words: [id: string, text: string, reading: string, meaning: string, kind: string][] = [];
+const words: [id: string, text: string, reading: string, meaning: string, kind: string, also?: string][] = [];
 for (const w of (JSON.parse(read(/^.*jmdict-eng-common.*\.json$/)) as JMdict).words) {
   const sense = w.sense[0];
   const pos = sense.partOfSpeech;
   const kind = pos.some((p) => p.startsWith('v1')) ? '1' : pos.some((p) => p.startsWith('v5')) ? '5' : pos.includes('vk') ? 'k' : pos.some((p) => p.startsWith('adj-i')) ? 'i' : '';
   for (const k of w.kanji.filter((k) => k.common && HAN.test(k.text[0]) && [...k.text].every((c) => !HAN.test(c) || c === '々' || kanji[c]))) {
-    const kana = w.kana.find((r) => r.common && (r.appliesToKanji.includes('*') || r.appliesToKanji.includes(k.text)));
-    if (kana && !/が/.test(k.text)) words.push([w.id, k.text, kana.text, sense.gloss.slice(0, 2).map((g) => g.text).join('; '), kind]);
+    const [kana, ...others] = w.kana.filter((r) => (r.appliesToKanji.includes('*') || r.appliesToKanji.includes(k.text)) && !r.tags.includes('sk')).sort((a, b) => Number(b.common) - Number(a.common));
+    if (kana?.common && !/が/.test(k.text)) words.push([w.id, k.text, kana.text, sense.gloss.slice(0, 2).map((g) => g.text).join('; '), kind, ...(others.length ? [others.map((o) => o.text).join('、')] as [string] : [] as [])]);
   }
 }
 

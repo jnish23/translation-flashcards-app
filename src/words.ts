@@ -1,6 +1,6 @@
 import { hiragana } from './grading.js';
 
-export type Word = [id: string, text: string, reading: string, meaning: string, kind: string];
+export type Word = [id: string, text: string, reading: string, meaning: string, kind: string, also?: string];
 
 const HAN = '[\\p{Script=Han}]';
 const STARTS_HAN = new RegExp(`^${HAN}+`, 'u');

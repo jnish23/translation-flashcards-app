@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PATTERNS, patternItems } from '../src/patterns';
-import { applyRating, newSchedule } from '../src/schedule';
+import { applyRating, knownIds, knownSchedule, newSchedule } from '../src/schedule';
 import { starterItems } from '../src/starter';
-import { KANJI, PARTS } from '../src/stories';
-import { dictionary, knownIds, knownSchedule, nextLessons, subjectsFrom } from '../src/subjects';
+import { KANJI, PARTS, USES } from '../src/stories';
+import { dictionary, nextLessons, readingFits, subjectsFrom } from '../src/subjects';
 import type { Attempt, Item, Schedule } from '../src/types';
 import { findWords } from '../src/words';
 
@@ -45,7 +45,7 @@ test('the learner’s own cards come first', () => {
 
 const now = new Date(2026, 11, 22, 9);
 const later = (days: number) => new Date(2026, 11, 22 + days, 9);
-const subjects = subjectsFrom([card('待つ', 'まつ')], dict); // 彳 and 寺, then 待, then 待つ
+const subjects = subjectsFrom([card('待つ', 'まつ')], dict).slice(0, 4); // 彳 and 寺, then 待, then 待つ
 const ids = (list: { item: Item }[]) => list.map((s) => s.item.id);
 const start = (id: string, at: Date): Schedule => ({ ...newSchedule(id, 'recognition', at.toISOString()), id });
 
@@ -67,6 +67,26 @@ test('a kanji marked as known skips its parts, and is checked in a month', () =>
   assert.ok(knownIds([s]).has('kanji-待'));
   assert.deepEqual(ids(nextLessons(subjects, { schedules: [s], attempts: [] }, now)), [subjects.at(-1)!.item.id]);
   assert.deepEqual(nextLessons(subjects, { schedules: [s], attempts: [] }, later(31)), []); // due by then, so reviews first
+});
+
+test('typed readings: any one for a kanji, its own for a word, and other dictionary readings', () => {
+  const all = subjectsFrom(everything, dict);
+  const fits = (id: string, typed: string) => { const { item, also } = all.find((x) => x.item.kanji === id && x.item.kind === (id.length > 1 ? 'word' : 'kanji'))!; return readingFits(typed, item, also); };
+  for (const r of ['しょく', 'ショク', 'た', 'たべる']) assert.ok(fits('食', r), r);
+  assert.ok(!fits('食', 'のむ'));
+  assert.ok(fits('食べる', 'たべる') && !fits('食べる', 'た') && !fits('食べる', ''));
+  assert.ok(fits('明日', 'あした') && fits('明日', 'あす') && !fits('明日', 'きょう'));
+});
+
+test('a listed word with several readings says which one, and two spellings of one entry are two cards', () => {
+  const list = json('words') as string[][];
+  for (const use of Object.values(USES).flatMap((l) => l.split(' '))) if (!use.includes(':')) assert.equal(list.filter((w) => w[1] === use).length, 1, use);
+  const all = subjectsFrom(everything, dict).map((s) => s.item);
+  for (const [text, reading] of [['開く', 'あく'], ['空く', 'あく'], ['本', 'ほん'], ['頭', 'あたま']]) assert.deepEqual(all.filter((i) => i.kind === 'word' && i.kanji === text).map((i) => i.reading), [reading]);
+});
+
+test('every kanji leads to vocabulary, and says so', () => {
+  for (const { item, uses } of subjectsFrom(everything, dict)) if (item.kind !== 'word') assert.ok(uses.length, item.id);
 });
 
 test('five new ones a day, counting those met but not yet asked', () => {

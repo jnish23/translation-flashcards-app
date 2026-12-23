@@ -19,3 +19,20 @@ export function romajiToKana(text: string, typing = false): string {
       return (n && !/^n/i.test(word) ? n : '') + toKana(romaji, { IMEMode: unfinished });
     });
 }
+
+/** For a box's change event: turns what was typed before the cursor into kana, and returns the new text. */
+export function typedKana(box: HTMLInputElement | HTMLTextAreaElement, { data, inputType, isComposing }: InputEvent): string {
+  // A Japanese keyboard does its own converting. Android's English one also "composes", but in plain letters.
+  const japaneseKeyboard = isComposing && /[^ -~]/.test(data ?? '');
+  if (!japaneseKeyboard && !inputType?.startsWith('delete')) {
+    const at = box.selectionStart ?? box.value.length;
+    const before = box.value.slice(0, at);
+    const after = box.value.slice(at);
+    const kana = romajiToKana(before, true);
+    if (kana !== before) {
+      box.value = kana + after;
+      box.setSelectionRange(kana.length, kana.length); // otherwise the cursor jumps to the end
+    }
+  }
+  return box.value;
+}
