@@ -116,7 +116,7 @@ Japanese for a person to check: 40 starter sentences, 68 drill sentences and the
 
 ## Kanji (milestone 6, 2026-12-22)
 - Data: KANJIDIC2 and JMdict through jmdict-simplified 3.6.2+20261221203755, and KanjiVG r20260714, downloaded with the learner's permission. Their checksums matched GitHub's. Sources, licences and how to update: `src/data/README.md`. The app shows the credits under Study, Kanji.
-- The built-in sentences hold 117 words, 129 kanji and 116 parts. Their names and stories were written by an AI model and reviewed by a second one, not by a person.
+- The built-in sentences hold 117 words, 129 kanji and 118 parts. Their names and stories were written by an AI model and reviewed by a second one, which found 26 of 325 entries to fix. No person has checked them. WaniKani and Heisig were only compared from memory.
 - Any other everyday kanji works too, with KanjiVG's own parts, but starts without a story. The learner can write one.
 - It has its own allowance, 25 reviews and 5 new a day, so it never takes room from speaking. In a simulation with 9 answers in 10 right and 70% of the kanji already known, every word in the starter set is met in about 4 weeks, with 13 cards on an average day and 23 on the busiest.
 - Answers are self-graded. Readings are learned with words, not with single kanji.
