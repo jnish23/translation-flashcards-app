@@ -3,7 +3,7 @@ import type { Collection } from './backup';
 import { askText, exportToAnki } from './exportAnki';
 import { AUDIENCE_LABEL } from './grading';
 import { shareText } from './native';
-import { VerifiedBadge } from './Practice';
+import { HearIt, VerifiedBadge } from './Card';
 import { toRomaji } from 'wanakana';
 import type { Audience, Item } from './types';
 
@@ -25,7 +25,10 @@ export function Phrases({ data, commit }: {
     })
     .sort((a, b) => Number(a.source === 'starter') - Number(b.source === 'starter') || b.created_at.localeCompare(a.created_at));
 
-  const unverified = visible.filter((i) => !i.verified_by).slice(0, ASK_AT_ONCE);
+  // The ones about to be said come first: those in learning now, then the learner's own, then the rest.
+  const due = new Map(data.schedules.map((s) => [s.item_id, s]));
+  const soon = (i: Item) => `${due.get(i.id)?.last_review ? 0 : i.source === 'starter' ? 2 : 1} ${due.get(i.id)?.due_date ?? '9'}`;
+  const unverified = visible.filter((i) => !i.verified_by).sort((a, b) => soon(a).localeCompare(soon(b))).slice(0, ASK_AT_ONCE);
 
   const change = (item: Item, fields: Partial<Item>) => void commit({ items: [{ ...item, ...fields, updated_at: new Date().toISOString() }] });
 
@@ -57,6 +60,7 @@ export function Phrases({ data, commit }: {
                 <span>{item.audience && <span className={`tag tag--${item.audience}`}>{AUDIENCE_LABEL[item.audience]}</span>}<VerifiedBadge item={item} /></span>
               </summary>
               <p lang="ja">{item.reading}</p>
+              <HearIt text={item.kanji} />
               <p>{item.nuance}</p>
               {item.context && <p className="review-card__context">{item.context}</p>}
               <p className="review-card__context">{item.source === 'me' ? 'Edited by you' : `${item.pattern ? 'Drill' : item.source === 'starter' ? 'Starter set' : 'Saved by you'}, written by ${item.source_model ?? 'an AI model (not recorded)'}`}</p>

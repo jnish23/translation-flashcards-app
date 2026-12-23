@@ -129,3 +129,15 @@ export function ratingFor(grade: Pick<Grade, 'conveys_intent' | 'issues' | 'uses
   if (!grade.conveys_intent || grade.uses_required_form === false || real.some((i) => i.severity === 'major')) return 'again';
   return real.length ? 'hard' : 'good';
 }
+
+/** The first sounds of an answer: enough to get started, never the answer itself. */
+export function hintFor(reading: string): string {
+  const kana = [...reading.replace(/[\s\p{P}]/gu, '')];
+  return kana.slice(0, Math.min(3, Math.max(1, Math.floor(kana.length / 3)))).join('');
+}
+
+/** The one to work on: a serious mistake before a small one. Style is never one. */
+export const mainIssue = (grade: Pick<Grade, 'issues'> | null) => {
+  const real = grade?.issues.filter((i) => i.kind !== 'style') ?? [];
+  return real.find((i) => i.severity === 'major') ?? real[0];
+};

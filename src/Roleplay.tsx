@@ -3,12 +3,13 @@ import { Volume2 } from 'lucide-react';
 import { AnswerInput } from './AnswerInput';
 import { roleplayReply, roleplayReview } from './api';
 import type { Collection } from './backup';
-import { AUDIENCE_LABEL, soundsDifferent } from './grading';
-import { Issues, QUIET_CHANGE } from './Practice';
+import { AUDIENCE_LABEL, mainIssue, soundsDifferent } from './grading';
+import { Issues, QUIET_CHANGE } from './Card';
+import { learning } from './patterns';
 import { MAX_TURNS, type Scene, SCENES, type Turn } from './scenes';
 import { newSchedule } from './schedule';
-import { say } from './speech';
-import type { Item, RoleplayReview, TurnReview } from './types';
+import { hasVoice, say } from './speech';
+import type { GradeIssue, Item, RoleplayReview, TurnReview } from './types';
 import { useAnswer } from './useAnswer';
 
 type Commit = (records: Partial<Collection>) => Promise<boolean>;
@@ -17,10 +18,15 @@ type Said = Turn & { reading?: string; english?: string };
 /**
  * The conversation is never saved. Only sentences the learner keeps from the review become cards.
  */
-export function Roleplay({ data, commit }: { data: Collection; commit: Commit }) {
-  const [scene, setScene] = useState<Scene | null>(null);
+export function Roleplay({ data, commit, scene, onScene }: { data: Collection; commit: Commit; scene: Scene | null; onScene: (scene: Scene | null) => void }) {
   const [round, setRound] = useState(0);
-  if (scene) return <Conversation key={round} scene={scene} data={data} commit={commit} onLeave={() => setScene(null)} onAgain={() => setRound((n) => n + 1)} />;
+  const [fixes, setFixes] = useState<GradeIssue[]>([]); // from the last time through, to get right this time
+  if (scene) {
+    return (
+      <Conversation key={`${scene.id} ${round}`} scene={scene} data={data} commit={commit} fixes={fixes} onLeave={() => { setFixes([]); onScene(null); }}
+        onAgain={(next) => { setFixes(next); setRound((n) => n + 1); }} />
+    );
+  }
   return (
     <section className="notes">
       <h2>Role-play</h2>
@@ -30,7 +36,7 @@ export function Roleplay({ data, commit }: { data: Collection; commit: Commit })
           <li key={s.id} className="note">
             <p><strong>{s.title}</strong> <span className={`tag tag--${s.audience}`}>{AUDIENCE_LABEL[s.audience]}</span></p>
             <p className="review-card__context">{s.setup}</p>
-            <button className="export-btn" aria-label={`Start: ${s.title}`} onClick={() => setScene(s)}>Start</button>
+            <button className="export-btn" aria-label={`Start: ${s.title}`} onClick={() => { say(s.opener.japanese); onScene(s); }}>Start</button>
           </li>
         ))}
       </ul>
@@ -38,11 +44,14 @@ export function Roleplay({ data, commit }: { data: Collection; commit: Commit })
   );
 }
 
-function Conversation({ scene, data, commit, onLeave, onAgain }: { scene: Scene; data: Collection; commit: Commit; onLeave: () => void; onAgain: () => void }) {
+function Conversation({ scene, data, commit, fixes, onLeave, onAgain }: { scene: Scene; data: Collection; commit: Commit; fixes: GradeIssue[]; onLeave: () => void; onAgain: (fixes: GradeIssue[]) => void }) {
   const [turns, setTurns] = useState<Said[]>([{ who: 'them', text: scene.opener.japanese, reading: scene.opener.reading, english: scene.opener.english, spoken: false }]);
+  const [listen] = useState(hasVoice); // decided once, so words on screen are never taken away again
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState<'reply' | 'review' | null>(null);
   const [review, setReview] = useState<RoleplayReview | null>(null);
+  const [read, setRead] = useState<ReadonlySet<number>>(new Set()); // lines whose words were asked for
+  const [goals] = useState(() => learning(data).filter((p) => !p.register).slice(0, 2).map((p) => p.form));
   const input = useAnswer();
   const end = useRef<HTMLDivElement>(null);
   const mine = turns.filter((t) => t.who === 'me').length;
@@ -63,7 +72,7 @@ function Conversation({ scene, data, commit, onLeave, onAgain }: { scene: Scene;
       setTurns([...next, { who: 'them', text: reply.japanese, reading: reply.reading, english: reply.english, spoken: false }]);
       setOver(reply.over);
       input.clear();
-      if (spoken && 'speechSynthesis' in window) say(reply.japanese); // answered out loud, so reply out loud
+      if (spoken || listen) say(reply.japanese);
     } catch (err) {
       input.setError((err as Error).message); // the line stays in the box, so sending again is safe
     }
@@ -88,6 +97,13 @@ function Conversation({ scene, data, commit, onLeave, onAgain }: { scene: Scene;
       <button className="export-btn" onClick={() => { if (review || !mine || window.confirm('Leave this conversation? It is not saved.')) onLeave(); }}>Back to Study</button>
       <h2>{scene.title} <span className={`tag tag--${scene.audience}`}>To: {AUDIENCE_LABEL[scene.audience]}</span></h2>
       <p>{scene.setup}</p>
+      {!review && mine === 0 && fixes.length > 0 && (
+        <div className="reference">
+          <p className="review-card__label">This time <span className="tag tag--unverified">Unverified</span></p>
+          {fixes.map((f, i) => <p key={i}><span lang="ja">{f.original}</span> → <strong lang="ja">{f.replacement}</strong></p>)}
+        </div>
+      )}
+      {!review && goals.length > 0 && <p className="input-hint">If it fits, use {goals.map((g, i) => <span key={g}>{i > 0 && ' or '}<strong lang="ja">{g}</strong></span>)}.</p>}
       {review && (
         <div className="reference" role="status">
           <p className="review-card__label">What worked</p><p>{review.went_well}</p>
@@ -98,6 +114,15 @@ function Conversation({ scene, data, commit, onLeave, onAgain }: { scene: Scene;
         {turns.map((t, i) => {
           if (t.who === 'me') line++;
           const feedback = t.who === 'me' ? review?.turns[line] : undefined;
+          // Hear it first, as in a real conversation. Without a Japanese voice there is nothing to hear.
+          if (t.who === 'them' && !review && !read.has(i) && listen) return (
+            <li key={i} className={`bubble bubble--${t.who}`}>
+              <div className="phrase__actions">
+                <button type="button" className="export-btn" onClick={() => say(t.text)}><Volume2 size={18} aria-hidden="true" /> Hear it again</button>
+                <button type="button" className="export-btn" onClick={() => setRead(new Set([...read, i]))}>Show the words</button>
+              </div>
+            </li>
+          );
           return (
             <li key={i} className={`bubble bubble--${t.who}`}>
               <p lang="ja">{t.text}</p>
@@ -113,7 +138,10 @@ function Conversation({ scene, data, commit, onLeave, onAgain }: { scene: Scene;
         })}
       </ol>
       <div ref={end} />
-      {review ? <button className="translate-btn" onClick={onAgain}>Try this scene again</button> : (
+      {review ? <button className="translate-btn" onClick={() => {
+        say(scene.opener.japanese);
+        onAgain(review.turns.flatMap((t) => mainIssue(t) ?? []).slice(0, 2));
+      }}>Try this scene again</button> : (
         <>
           {finished && <p>That's a good place to stop.</p>}
           {!finished && (
@@ -122,7 +150,7 @@ function Conversation({ scene, data, commit, onLeave, onAgain }: { scene: Scene;
             </AnswerInput>
           )}
           {finished && input.error && <div className="error-box" role="alert"><p>{input.error}</p></div>}
-          {mine > 0 && <button className={finished ? 'translate-btn' : 'show-answer-btn'} disabled={busy !== null || input.transcribing} onClick={() => void finish()}>{busy === 'review' ? 'Looking back over it…' : 'Finish and review'}</button>}
+          {mine > 0 && <button className={mine >= 5 || finished ? 'translate-btn' : 'show-answer-btn'} disabled={busy !== null || input.transcribing} onClick={() => void finish()}>{busy === 'review' ? 'Looking back over it…' : 'Finish and review'}</button>}
         </>
       )}
     </section>

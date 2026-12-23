@@ -877,3 +877,25 @@ button:focus-visible, a:focus-visible, input:focus-visible, .import-label:focus-
   .kind--kanji { background:#303b57; color:#b9c8f3; }
   .kind--word { background:#4d3519; color:#f3cb9a; }
 }
+
+/* Lesson, card and session */
+.hear { display:inline-flex; align-items:center; justify-self:start; gap:8px; margin:8px 0; }
+.choices { display:grid; gap:10px; }
+.choices .show-answer-btn { padding:12px 16px; text-align:left; }
+.choices .choice--right { border-color:#0b6b45; border-width:2px; color:#0b6b45; }
+.choices .show-answer-btn[aria-pressed='true']:not(.choice--right) { text-decoration:line-through; }
+.build { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 12px; }
+.build strong { font-size:1.6rem; color:var(--text-h); }
+.lesson .review-counter { float:right; }
+.lesson .answer-form { margin-top:0; }
+.more { border-top:1px solid var(--border); padding-top:4px; }
+.more summary { cursor:pointer; min-height:44px; display:flex; align-items:center; color:var(--accent); font-weight:600; }
+.more[open] { display:grid; gap:12px; }
+.answer-form + .phrase__actions .show-answer-btn { flex:1 1 140px; padding:10px 12px; }
+.said { margin-bottom:16px; line-height:1.6; }
+.said .phrase__actions { margin-bottom:0; }
+.review-empty { gap:14px; padding-top:32px; }
+.review-empty .reference { width:100%; box-sizing:border-box; text-align:left; line-height:1.6; }
+.form-name { font-size:1.4rem; color:var(--text-h); }
+.all-forms { margin-top:28px; }
+@media (prefers-color-scheme:dark) { .choices .choice--right { border-color:#7fd8ad; color:#7fd8ad; } }

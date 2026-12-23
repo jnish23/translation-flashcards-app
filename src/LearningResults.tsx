@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { HearIt } from './Card';
 import type { TranslationOption, JapaneseCheckResponse } from './types';
 
 export function OptionCard({
@@ -25,6 +26,7 @@ export function OptionCard({
         <span className="option-card__reading" lang="ja">{option.reading}</span>
       </div>
       <div className="option-card__romaji">{option.romaji}</div>
+      <HearIt text={option.kanji} />
       {english && <p className="option-card__english">{english}</p>}
       <span className="option-card__register">{option.register}</span>
       <p className="option-card__nuance">{option.nuance}</p>

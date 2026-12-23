@@ -92,7 +92,7 @@ export function subjectsFrom(cards: Item[], dict: Dictionary): Subject[] {
     const now = new Date().toISOString();
     subjects.set(id, {
       needs: [], also: [], uses: [], ...rest,
-      item: { id, kind, ...fields, context: '', romaji: '', register: '', audience: null, source: 'starter', source_model: null, pattern: null, verified_by: null, verified_at: null, created_at: now, updated_at: now, deleted: false },
+      item: { id, kind, ...fields, context: '', romaji: '', register: '', audience: null, source: 'starter', source_model: null, pattern: null, verified_by: null, verified_at: null, created_at: now, updated_at: new Date(0).toISOString(), deleted: false }, // so a name or story changed on any device is newer
     });
   }
 

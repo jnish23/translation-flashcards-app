@@ -4,17 +4,36 @@ const grade = (o = {}) => ({ meaning: "It's hot, so blow on it.", conveys_intent
 const legacy = (i: number, o = {}) => ({ id: `old${i}`, card_type: 'production', prompt: `Old phrase ${i}`, context: 'parental casual', kanji: 'おはよう', reading: 'おはよう', romaji: 'ohayou', register: 'casual', nuance: 'Morning.', repetitions: 3, ease_factor: 1.3, interval: 6, due_date: '2026-01-01T00:00:00Z', created_at: '2025-10-01T00:00:00Z', ...o });
 const stored = (page: Page, store: string) => page.evaluate((name) => new Promise<Record<string, unknown>[]>((resolve) => {
   indexedDB.open('japanese').onsuccess = (e) => {
-    const request = (e.target as IDBOpenDBRequest).result.transaction(name).objectStore(name).getAll();
-    request.onsuccess = () => resolve(request.result);
+    const db = (e.target as IDBOpenDBRequest).result;
+    const request = db.transaction(name).objectStore(name).getAll();
+    request.onsuccess = () => { db.close(); resolve(request.result); };
   };
 }), store);
 const tab = (page: Page, name: string) => page.getByRole('navigation').getByRole('button', { name }).click();
 
+// Most tests are about something else. After setting a clock, call it again, so that it goes by that clock.
+const noLesson = (page: Page) => page.addInitScript(() => { if (!sessionStorage.getItem('lessons')) localStorage.setItem('grammar-later', new Date().toDateString()); });
+
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.addInitScript(() => { if (!sessionStorage.getItem('lessons')) localStorage.setItem('grammar-later', new Date().toDateString()); }); // most tests are about something else
+  await noLesson(page);
+  // Voices differ between computers, so tests say themselves whether there is a Japanese one.
+  await page.addInitScript(() => {
+    const spoken: string[] = [];
+    Object.assign(window, { spoken });
+    speechSynthesis.getVoices = () => (sessionStorage.getItem('voice') ? [{ lang: 'ja-JP' }] : []) as SpeechSynthesisVoice[];
+    speechSynthesis.speak = (u) => void spoken.push(u.text);
+    Object.defineProperty(SpeechSynthesisUtterance.prototype, 'voice', { set() {}, get: () => null });
+  });
   await page.route('**/api/**', (route) => route.fulfill({ status: 503, json: { error: 'Not set up.' } }));
 });
+const spoken = (page: Page) => page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
+const withLessons = async (page: Page) => {
+  await page.addInitScript(() => { sessionStorage.setItem('lessons', '1'); });
+  await page.goto('/');
+  await page.evaluate(() => localStorage.removeItem('grammar-later'));
+  await page.reload();
+};
 
 test('answer, grade, dispute, fail, second try, and progress survives a reload', async ({ page }) => {
   const asked: Record<string, string>[] = [];
@@ -32,6 +51,7 @@ test('answer, grade, dispute, fail, second try, and progress survives a reload',
   await expect(page.getByRole('heading', { name: 'Natural and correct' })).toBeFocused();
   expect(asked[0]).toMatchObject({ audience: 'child', answer: '熱いからふーふーして', reference: '熱いから、ふーふーしてね。' });
   await expect(page.getByText('Your sentence, fixed')).toHaveCount(0);
+  await page.getByText(/^More: /).click();
   await expect(page.getByText('Unverified').first()).toBeVisible();
   await page.getByRole('button', { name: 'Next' }).click();
 
@@ -39,7 +59,14 @@ test('answer, grade, dispute, fail, second try, and progress survives a reload',
   reply = grade({ conveys_intent: false, issues: [{ original: '何歳', replacement: 'おいくつ', explanation: 'Because.', kind: 'error', severity: 'major' }] });
   await page.getByLabel('Your answer').fill('お子さんは何歳ですか');
   await page.getByRole('button', { name: 'Check my answer' }).click();
-  await expect(page.getByRole('heading', { name: 'Not quite' })).toBeVisible();
+  // First a chance to fix it, with the place marked and the answer still hidden.
+  await expect(page.getByRole('heading', { name: 'Nearly. Can you fix it yourself?' })).toBeFocused();
+  await expect(page.getByText('Something is off here: 何歳')).toBeVisible();
+  for (const hidden of ['おいくつ', 'Because.', 'Natural and warm.']) await expect(page.locator('.review-session')).not.toContainText(hidden);
+  await page.screenshot({ path: 'screenshots/repair.png', fullPage: true });
+  await page.getByRole('button', { name: 'I said it, show me the fix' }).click();
+  await expect(page.getByRole('heading', { name: 'Not quite' })).toBeFocused();
+  await expect(page.locator('.feedback-list')).toContainText('おいくつ');
   await page.screenshot({ path: 'screenshots/graded.png', fullPage: true });
   await page.getByRole('button', { name: 'Good', exact: true }).click();
   await page.getByRole('button', { name: 'Next' }).click();
@@ -228,6 +255,7 @@ test('switching tabs keeps the session; deleting the graded phrase does not rate
 
 test('left open overnight, the next day starts by itself with the normal limits', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-22T21:00:00') });
+  await noLesson(page);
   await page.goto('/');
   for (let i = 0; i < 5; i++) {
     await page.getByRole('button', { name: /show me/ }).click();
@@ -269,6 +297,7 @@ test('a stalled connection ends in a choice, and kana answers are not called cor
   await expect(page.getByRole('button', { name: 'Compare it myself' })).toBeVisible();
   stall = false;
   await page.getByRole('button', { name: 'Check my answer' }).click();
+  await page.getByText(/^More: /).click();
   await expect(page.getByText('Your sentence in normal writing')).toBeVisible();
   await expect(page.getByText('Your sentence, fixed')).toHaveCount(0);
 });
@@ -293,6 +322,7 @@ test('one damaged old card: the rest move, deletions stick, and late additions s
 
 test('a second try left overnight counts once, and the pair card waits a day', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-12-22T21:00:00') });
+  await noLesson(page);
   const pair = [legacy(1), legacy(2, { prompt: 'Old phrase 1', card_type: 'recognition', due_date: '2026-01-02T00:00:00Z' })];
   await page.addInitScript((v) => { localStorage.setItem('flashcards', v); localStorage.setItem('starterSeeded', '1'); }, JSON.stringify(pair));
   await page.goto('/');
@@ -416,8 +446,9 @@ test('speak, correct the transcript, then get graded and play it back', async ({
   await page.getByRole('button', { name: 'Check my answer' }).click();
   await expect(page.getByRole('heading', { name: 'Natural and correct' })).toBeVisible();
   expect(asked[0].answer).toBe('熱いから、ふうふうして。');
+  await page.getByText(/^More: /).click();
   await expect(page.getByLabel('Your recording')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Hear it' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hear it' }).first()).toBeVisible();
   await page.getByRole('button', { name: 'Next' }).click();
   await expect(page.getByLabel('Your recording')).toHaveCount(0);
   expect(await stored(page, 'attempts')).toMatchObject([{ heard: '熱いから、ふうふして。', answer: '熱いから、ふうふうして。' }]);
@@ -561,34 +592,33 @@ test("something I couldn't say: noted offline, looked up later, then corrected b
   expect((await stored(page, 'items')).filter((i) => i.source === 'me')).toMatchObject([{ kanji: '砂場が閉まってる0ね', romaji: 'sunabagashimatterune', verified_by: null, source_model: null }]);
 });
 
-test('a drill joins practice, needs its form, and says so when a natural answer avoids it', async ({ page }) => {
+test('a form chosen by hand is taught, needs its form, and says so when a natural answer avoids it', async ({ page }) => {
   const asked: Record<string, string>[] = [];
   let used = false;
   await page.route('**/api/grade', (route) => { asked.push(route.request().postDataJSON()); return route.fulfill({ json: grade({ uses_required_form: used }) }); });
   await page.goto('/');
   await tab(page, 'Study');
   await page.getByRole('button', { name: 'Grammar', exact: true }).click();
+  await expect(page.getByText('〜たら', { exact: true })).toBeHidden(); // not a wall of grammar
+  await page.getByText(/^All forms: 0 of 26/).click();
   await page.getByText('〜たら', { exact: true }).click();
-  await page.screenshot({ path: 'screenshots/study.png' });
-  await page.getByRole('button', { name: 'Add 4 to practice' }).click();
-  await expect(page.getByText('Learning, 0 of 4 remembered')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add 4 to practice' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Learn this one' }).click();
 
-  await page.reload(); // today's session is already built, so new cards join the next one
-  await expect(page.locator('.review-card__prompt')).toHaveText('Message me when you get there.');
-  await page.getByText('Use 〜たら').click();
-  await expect(page.locator('.form-hint')).toContainText('Past plain form: 洗う → 洗った');
-  await page.getByLabel('Your answer').fill('手を洗ってからね');
+  await expect(page.locator('.review-card__prompt')).toHaveText("Tell me when you're done.");
+  await page.getByLabel('Your answer').fill('終わってからね');
   await page.getByRole('button', { name: 'Check my answer' }).click();
   await expect(page.getByRole('heading', { name: 'Now try it with 〜たら' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Again', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.screenshot({ path: 'screenshots/drill.png', fullPage: true });
   await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByText('What does it mean?')).toBeVisible(); // so it is taught
+  await page.getByRole('button', { name: "Let's wash our hands after the snack." }).click();
+  await expect(page.getByText("It means: Once you've washed your hands")).toBeVisible();
+  expect(asked.map((a) => a.form)).toEqual(['〜たら']);
   used = true;
-  await page.getByLabel('Your answer').fill('おわったらおしえて');
-  await page.getByRole('button', { name: 'Check my answer' }).click();
-  await expect(page.getByRole('heading', { name: 'Natural and correct' })).toBeVisible();
-  expect(asked.map((a) => a.form)).toEqual(['〜たら', '〜たら']);
+  await page.reload(); // left in the middle: nothing half added
+  expect((await stored(page, 'items')).filter((i) => i.pattern)).toHaveLength(0);
+  await expect(page.locator('.review-session').getByText('5 left')).toBeVisible();
 });
 
 test('role-play: talk without corrections, survive a failed reply and a tab change, then review and keep a card', async ({ page }) => {
@@ -697,28 +727,249 @@ test('kanji: skip known ones, meet a new one, change its story, answer it, and l
   expect((await stored(page, 'items')).filter((i) => i.kind)).toHaveLength(7);
 });
 
-test('the grammar path: a lesson, one sentence straight away, the next form when one is known, and not today', async ({ page }) => {
+test('today\'s grammar: try it, understand it, build it, say it, and it becomes review', async ({ page }) => {
   await page.route('**/api/grade', (route) => route.fulfill({ json: grade({ uses_required_form: true }) }));
-  await page.addInitScript(() => { sessionStorage.setItem('lessons', '1'); });
-  await page.goto('/');
-  await page.evaluate(() => localStorage.removeItem('grammar-later'));
-  await page.reload();
-  const form = page.locator('.lesson h2');
-  await expect(form).toHaveText('〜ないで');
-  await page.getByRole('button', { name: 'I know this already' }).click();
-  await expect(form).toHaveText('〜てもいい');
-  await page.screenshot({ path: 'screenshots/grammar-lesson.png', fullPage: true });
-  await page.getByRole('button', { name: 'Now let me say one' }).click();
-  await expect(page.locator('.review-card__prompt')).toHaveText('Can I bring my kid?'); // not one the lesson showed
-  await expect(page.getByText('5 left')).toBeVisible();
-  await page.getByLabel('Your answer').fill('子ども連れて行ってもいい？');
+  await withLessons(page);
+  await expect(page.locator('.review-card__prompt')).toHaveText("Don't run inside the shop.");
+  await expect(page.getByText('Use 〜ないで')).toBeVisible();
+  await page.screenshot({ path: 'screenshots/grammar-try.png', fullPage: true });
+  await page.getByRole('button', { name: 'I don\'t know this one yet, teach me' }).click();
+  await expect(page.getByText('ごはん投げないでね。', { exact: true })).toBeVisible();
+  await expect(page.getByText('Plain negative')).toHaveCount(0); // the rule waits until the guess
+  await page.getByRole('button', { name: "Don't throw your food." }).click();
+  await expect(page.getByText('Yes, that is it.')).toBeVisible();
+  await page.screenshot({ path: 'screenshots/grammar-guess.png', fullPage: true });
+  await page.getByRole('button', { name: 'See how it works' }).click();
+  await expect(page.getByText('Plain negative: 投げる → 投げない')).toBeVisible();
+  await page.screenshot({ path: 'screenshots/grammar-rule.png', fullPage: true });
+  await page.getByRole('button', { name: 'Let me build it' }).click();
+
+  const box = page.getByLabel('Your answer');
+  await expect(page.getByText('3 left')).toBeVisible();
+  await box.pressSequentially('sawarunaide'); // wrong on purpose
+  await box.press('Enter');
+  await expect(page.getByText('You: さわるないで')).toBeFocused();
+  await expect(page.locator('.lesson .reference__japanese')).toHaveText('触らないで');
+  await page.screenshot({ path: 'screenshots/grammar-build.png', fullPage: true });
+  await page.getByRole('button', { name: 'Next' }).click();
+  for (const [text, typed] of [['開ける', '開けないで'], ['押す', 'おさないでね'], ['触る', 'さわらないで']]) { // the miss comes back
+    await expect(page.locator('.build strong')).toHaveText(text);
+    await box.fill(typed);
+    await page.getByRole('button', { name: 'Check', exact: true }).click();
+    await expect(page.getByText('Yes!')).toBeVisible();
+    await page.getByRole('button', { name: 'Next' }).click();
+  }
+  await expect(page.locator('.review-card__prompt')).toHaveText("Don't put your hand in there.");
+  await box.fill('そこに手を入れないでね');
   await page.getByRole('button', { name: 'Check my answer' }).click();
   await page.getByRole('button', { name: 'Next' }).click();
-  await expect(page.locator('.review-card__prompt')).toHaveText('May I take a photo?');
+  await expect(page.locator('.review-card__prompt')).toHaveText("Don't run inside the shop."); // tried before, now for real
+  await expect(page.locator('.review-session').getByText('4 left')).toBeVisible();
+  const drills = (await stored(page, 'schedules')).filter((s) => String(s.id).startsWith('pattern'));
+  expect(drills).toHaveLength(4);
+  expect(drills.filter((s) => new Date(String(s.due_date)) > new Date())).toHaveLength(3); // one said just now, two for later
+
   await tab(page, 'Study');
   await page.getByRole('button', { name: 'Grammar', exact: true }).click();
-  await expect(page.getByText('Learned, 4 of 4 remembered')).toBeVisible();
-  await expect(page.getByText('Learning, 0 of 4 remembered')).toBeVisible();
-  await page.screenshot({ path: 'screenshots/grammar-path.png' });
+  await expect(page.getByRole('heading', { name: 'Enough for today' })).toBeVisible();
+  await expect(page.getByText('0 of 4 sentences remembered on a later day')).toBeVisible();
+  await page.screenshot({ path: 'screenshots/grammar-path.png', fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('forms already known are skipped by saying one sentence, two a day at most, and any day can go without', async ({ page }) => {
+  await page.route('**/api/grade', (route) => route.fulfill({ json: grade({ uses_required_form: true }) }));
+  await withLessons(page);
+  for (const prompt of ["Don't run inside the shop.", 'You can take your shoes off here.']) {
+    await expect(page.locator('.review-card__prompt')).toHaveText(prompt);
+    await page.getByLabel('Your answer').fill('はい');
+    await page.getByRole('button', { name: 'Check my answer' }).click();
+    await page.getByRole('button', { name: 'Next' }).click();
+  }
+  await expect(page.locator('.review-card__prompt')).toHaveText("It's hot, so blow on it."); // straight to the cards
+  expect((await stored(page, 'schedules')).filter((s) => String(s.id).startsWith('pattern'))).toMatchObject([{ reviews: 1, stability: 30 }, { reviews: 1, stability: 30 }]);
+
+  await page.evaluate(() => { indexedDB.deleteDatabase('japanese'); localStorage.clear(); });
+  await page.reload();
+  await page.getByRole('button', { name: 'Not today' }).click();
+  await expect(page.locator('.review-session').getByText('5 left')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.review-session').getByText('5 left')).toBeVisible();
+});
+
+test('a hint, then a sentence to say for real, and the next day it can be practised again', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-22T09:00:00') });
+  await noLesson(page);
+  await page.route('**/api/grade', (route) => route.fulfill({ json: grade() }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Give me a hint' }).click();
+  await expect(page.getByText('It starts with あつい…')).toBeFocused();
+  for (let i = 0; i < 5; i++) {
+    await page.getByLabel('Your answer').fill('はい');
+    await page.getByRole('button', { name: 'Check my answer' }).click();
+    await expect(page.getByRole('button', { name: i ? 'Good' : 'Hard', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: 'Good', exact: true })).toHaveCount(i ? 1 : 0);
+    await page.getByRole('button', { name: 'Next' }).click();
+  }
+  const attempts = await stored(page, 'attempts');
+  expect(attempts.filter((a) => a.rating === 'hard')).toMatchObject([{ suggested: 'hard', disputed: false }]);
+  const today = page.getByRole('region', { name: 'Say this today' });
+  await expect(today.getByText('Unverified')).toBeVisible();
+  const sentence = await today.locator('p').nth(2).textContent();
+  await expect(page.getByRole('button', { name: /^A short talk: / })).toBeVisible();
+  await page.screenshot({ path: 'screenshots/done.png', fullPage: true });
+
+  await page.clock.setFixedTime(new Date('2026-12-23T07:00:00'));
+  await page.reload();
+  await page.getByRole('button', { name: 'Not today' }).click();
+  const asked = page.getByRole('region', { name: "Yesterday's sentence" });
+  await expect(asked).toContainText(sentence!);
+  await page.screenshot({ path: 'screenshots/did-you-say-it.png', fullPage: true });
+  const before = Number((await page.locator('.review-counter').textContent())!.split(' ')[0]);
+  await asked.getByRole('button', { name: 'It went wrong' }).click();
+  await expect(asked).toHaveCount(0);
+  await expect(page.locator('.review-counter')).toContainText(`${before + 1} left`);
+});
+
+test('role-play: heard before it is read, and the second time starts from the corrections', async ({ page }) => {
+  await page.route('**/api/roleplay', (route) => {
+    if (route.request().postDataJSON().task === 'reply') return route.fulfill({ json: { japanese: 'ふーふー！', reading: 'ふーふー！', english: 'Blow!', over: false } });
+    const issue = { original: 'ふーふーするて', replacement: 'ふーふーして', explanation: 'する becomes して.', kind: 'error', severity: 'minor' };
+    return route.fulfill({ json: { model: 'claude-test', went_well: 'Good.', next_time: 'More.', turns: [{ english: 'Blow on it', issues: [issue], improved: { kanji: 'ふーふーして', reading: 'ふーふーして', romaji: 'fuufuu shite' } }] } });
+  });
+  await page.addInitScript(() => sessionStorage.setItem('voice', '1'));
+  await page.goto('/');
+  await tab(page, 'Study');
+  await page.getByRole('button', { name: 'Start: Dinner time' }).click();
+  expect(await spoken(page)).toEqual(['やだ！いらない！']);
+  await expect(page.getByText('やだ！いらない！').first()).toHaveCount(0);
+  await page.screenshot({ path: 'screenshots/roleplay-listen.png', fullPage: true });
+  await page.getByRole('button', { name: 'Show the words' }).click();
+  await expect(page.getByText('やだ！いらない！').first()).toBeVisible();
+  await page.getByRole('textbox', { name: 'Your answer' }).fill('ふーふーするて');
+  await page.getByRole('button', { name: 'Say it' }).click();
+  await expect(page.getByRole('button', { name: 'Hear it again' })).toHaveCount(1);
+  expect(await spoken(page)).toEqual(['やだ！いらない！', 'ふーふー！']);
+  await page.getByRole('button', { name: 'Finish and review' }).click();
+  await expect(page.getByText('ふーふー！').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Try this scene again' }).click();
+  await expect(page.locator('.roleplay .reference')).toContainText('ふーふーするて → ふーふーして');
+});
+
+test('a lesson can be put off at any step, and a failed try is not asked again as if it were new', async ({ page }) => {
+  await page.route('**/api/grade', (route) => route.fulfill({ json: grade({ conveys_intent: false }) }));
+  await withLessons(page);
+  await page.getByLabel('Your answer').fill('はしる');
+  await page.getByRole('button', { name: 'Check my answer' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByText('What does it mean?')).toBeVisible();
+  await page.reload(); // the phone closed the app
+  await expect(page.getByText('What does it mean?')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Not today' })).toBeVisible();
+  await page.getByRole('button', { name: "Don't throw your food." }).click();
+  await page.getByRole('button', { name: 'See how it works' }).click();
+  await expect(page.getByRole('heading', { name: '〜ないで' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Not today' })).toBeVisible();
+  await page.getByRole('button', { name: 'Let me build it' }).click();
+  for (let i = 0; i < 6; i++) { // every word missed, so each comes back once
+    await expect(page.getByRole('button', { name: 'Not today' })).toBeVisible();
+    await page.getByRole('button', { name: 'Show me' }).click();
+    await page.getByRole('button', { name: 'Next' }).click();
+  }
+  await expect(page.locator('.review-card__prompt')).toHaveText("Don't put your hand in there.");
+  await page.getByRole('button', { name: 'Not today' }).click();
+  await expect(page.locator('.review-session').getByText('5 left')).toBeVisible();
+  expect((await stored(page, 'items')).filter((i) => i.pattern)).toHaveLength(0);
+});
+
+test('a lesson in the middle of a session keeps the second tries, and its own miss comes back too', async ({ page }) => {
+  await page.goto('/');
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: /show me/ }).click();
+    await page.getByRole('button', { name: 'Next' }).click();
+  }
+  await expect(page.locator('.review-counter')).toHaveText('5 left'); // three, and two second tries
+  await tab(page, 'Study');
+  await page.getByRole('button', { name: 'Grammar', exact: true }).click();
+  await page.getByRole('button', { name: /^(Start|Do it now anyway)$/ }).click();
+  await page.getByRole('button', { name: /teach me/ }).click();
+  await page.getByRole('button', { name: "Don't throw your food." }).click();
+  await page.getByRole('button', { name: 'See how it works' }).click();
+  await page.getByRole('button', { name: 'Let me build it' }).click();
+  for (let i = 0; i < 6; i++) {
+    await page.getByRole('button', { name: 'Show me' }).click();
+    await page.getByRole('button', { name: 'Next' }).click();
+  }
+  await page.getByRole('button', { name: /show me/ }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.locator('.review-counter')).toHaveText('5 left'); // two new ones still fit today, and three second tries
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole('button', { name: /show me/ }).click();
+    await page.getByRole('button', { name: 'Good', exact: true }).click();
+    await page.getByRole('button', { name: 'Next' }).click();
+  }
+  await expect(page.getByText('Second try')).toBeVisible();
+  await expect(page.locator('.review-counter')).toContainText('3 left');
+});
+
+test('a lesson done again: a miss counts as a miss, and "Not today" works on the first tap', async ({ page }) => {
+  const teachAgain = async () => {
+    await tab(page, 'Study');
+    await page.getByRole('button', { name: 'Grammar', exact: true }).click();
+    if (await page.getByText('〜たら', { exact: true }).isHidden()) await page.getByText(/^All forms/).click();
+    await page.getByText('〜ないで', { exact: true }).last().click();
+    await page.getByRole('button', { name: 'Do the lesson again' }).click();
+    await page.locator('.choices button').first().click();
+    await page.getByRole('button', { name: 'See how it works' }).click();
+    await page.getByRole('button', { name: 'Let me build it' }).click();
+    for (let i = 0; i < 6; i++) {
+      await page.getByRole('button', { name: 'Show me' }).click();
+      await page.getByRole('button', { name: 'Next' }).click();
+    }
+  };
+  await withLessons(page);
+  // The day's own form, started from Study.
+  await tab(page, 'Study');
+  await page.getByRole('button', { name: 'Grammar', exact: true }).click();
+  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await page.getByRole('button', { name: 'Not today' }).click();
+  await expect(page.locator('.review-session').getByText('5 left')).toBeVisible();
+
+  // Learned long ago, and not due for weeks.
+  await page.evaluate(() => new Promise<void>((resolve) => {
+    const day = 864e5;
+    const open = indexedDB.open('japanese');
+    open.onsuccess = () => {
+      const tx = open.result.transaction(['items', 'schedules'], 'readwrite');
+      const all = tx.objectStore('items').getAll();
+      all.onsuccess = () => {
+        for (let n = 1; n <= 4; n++) {
+          const id = `pattern-naide-${n}`;
+          tx.objectStore('items').put({ ...all.result[0], id, pattern: 'naide', prompt: `Old ${n}`, created_at: new Date(Date.now() - 60 * day).toISOString() });
+          tx.objectStore('schedules').put({ id, item_id: id, direction: 'production', created_at: new Date(Date.now() - 60 * day).toISOString(), stability: 40, difficulty: 5, reviews: 4, last_review: new Date(Date.now() - 5 * day).toISOString(), due_date: new Date(Date.now() + 35 * day).toISOString() });
+        }
+      };
+      tx.oncomplete = () => { open.result.close(); resolve(); };
+    };
+  }));
+  await page.reload();
+  await teachAgain();
+  await page.getByRole('button', { name: /show me/ }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  const said = async () => (await stored(page, 'schedules')).filter((s) => String(s.id).startsWith('pattern-naide') && s.reviews !== 4);
+  await expect.poll(async () => (await said()).length).toBe(1);
+  const [missed] = await said();
+  expect(missed).toMatchObject({ reviews: 5 });
+  expect(Number(missed.stability)).toBeLessThan(10);
+  expect(await stored(page, 'attempts')).toMatchObject([{ rating: 'again', scheduled: true, was_new: false }]);
+});
+
+test('a voice list that arrives late does not take away words already shown', async ({ page }) => {
+  await page.goto('/');
+  await tab(page, 'Study');
+  await page.getByRole('button', { name: 'Start: Dinner time' }).click();
+  await expect(page.getByText('やだ！いらない！').first()).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem('voice', '1'));
+  await page.getByRole('textbox', { name: 'Your answer' }).fill('はい');
+  await expect(page.getByText('やだ！いらない！').first()).toBeVisible();
 });

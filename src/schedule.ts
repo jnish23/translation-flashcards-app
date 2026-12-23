@@ -49,6 +49,16 @@ export function attemptedToday(attempts: Attempt[], now = new Date()): Set<strin
   return new Set(attempts.filter((a) => a.scheduled && new Date(a.at).getTime() >= today).map((a) => a.item_id));
 }
 
+/** Reviews that are waiting, oldest first, one direction per item. `seen` starts as what was already answered today. */
+export function dueReviews(items: Item[], schedules: Schedule[], attempts: Attempt[], now = new Date()): Schedule[] {
+  const have = new Set(items.filter((i) => !i.deleted).map((i) => i.id));
+  const seen = attemptedToday(attempts, now);
+  return schedules
+    .filter((s) => s.last_review && have.has(s.item_id) && new Date(s.due_date) <= now)
+    .sort((a, b) => a.due_date.localeCompare(b.due_date))
+    .filter((s) => !seen.has(s.item_id) && !!seen.add(s.item_id));
+}
+
 /**
  * Today's queue: due reviews up to the daily cap, then a few new ones.
  * While more reviews are due than fit, nothing new is added, so a missed week drains by itself.
@@ -56,26 +66,35 @@ export function attemptedToday(attempts: Attempt[], now = new Date()): Set<strin
 export function buildQueue(items: Item[], schedules: Schedule[], attempts: Attempt[], now = new Date(), extra = 0): Schedule[] {
   const today = midnight(now).getTime();
   const done = attempts.filter((a) => a.scheduled && new Date(a.at).getTime() >= today);
-  const seen = attemptedToday(attempts, now); // one direction would give away the other
   const rank = new Map(items.map((i) => [i.id, i.pattern ? 0 : i.source === 'starter' ? 2 : 1]));
-  const open = schedules.filter((s) => rank.has(s.item_id) && !seen.has(s.item_id) && new Date(s.due_date) <= now);
-  const oncePerItem = (s: Schedule) => !seen.has(s.item_id) && !!seen.add(s.item_id);
 
   const room = Math.max(0, DAILY_CAP + extra - done.length);
-  const due = open
-    .filter((s) => s.last_review)
-    .sort((a, b) => a.due_date.localeCompare(b.due_date))
-    .filter(oncePerItem);
+  const due = dueReviews(items, schedules, attempts, now);
   if (due.length > room) return due.slice(0, room);
 
+  const seen = new Set([...attemptedToday(attempts, now), ...due.map((s) => s.item_id)]); // one direction would give away the other
+
   const newLeft = Math.max(0, NEW_PER_DAY + extra - done.filter((a) => a.was_new).length);
-  const fresh = open
-    .filter((s) => !s.last_review)
+  const fresh = schedules
+    .filter((s) => !s.last_review && rank.has(s.item_id) && new Date(s.due_date) <= now)
     // A form just taught has to be used the same day. Then your own phrases, and the starter set last.
     .sort((a, b) => rank.get(a.item_id)! - rank.get(b.item_id)!
       || a.created_at.localeCompare(b.created_at))
-    .filter(oncePerItem);
+    .filter((s) => !seen.has(s.item_id) && !!seen.add(s.item_id));
+  // The first new card of the day is something the learner wanted to say, if there is one, so drills cannot crowd it out.
+  const own = done.some((a) => a.was_new && rank.get(a.item_id) === 1) ? -1 : fresh.findIndex((s) => rank.get(s.item_id) === 1);
+  if (own > 0) fresh.unshift(...fresh.splice(own, 1));
   return [...due, ...fresh.slice(0, Math.min(newLeft, room - due.length))];
+}
+
+/** How long some cards will take, from the learner's own pace. Null until there is enough to go on. */
+export function minutesFor(cards: number, attempts: Attempt[]): number | null {
+  const recent = [...attempts].sort((a, b) => a.at.localeCompare(b.at)).slice(-100);
+  const times = recent.map((a) => new Date(a.at).getTime());
+  // A longer gap is a break, not a card.
+  const gaps = times.slice(1).map((t, i) => t - times[i]).filter((gap) => gap < 180_000).sort((a, b) => a - b);
+  const tries = recent.length / Math.max(1, recent.filter((a) => a.scheduled).length); // failed cards come round again
+  return gaps.length < 10 ? null : Math.max(1, Math.round(cards * tries * gaps[gaps.length >> 1] / 60_000));
 }
 
 /** Version 1 cards become one item per phrase plus one schedule per card. IDs and due dates are kept. */
@@ -104,8 +123,9 @@ export function migrateCards(cards: LegacyCard[]): { items: Item[]; schedules: S
   return { items: [...items.values()], schedules };
 }
 
+/** The id follows from the item, so the same card started on two devices is one schedule and not two. */
 export function newSchedule(item_id: string, direction: Schedule['direction'], now: string): Schedule {
-  return { id: crypto.randomUUID(), item_id, direction, stability: null, difficulty: null, last_review: null, reviews: 0, due_date: now, created_at: now };
+  return { id: direction === 'production' ? item_id : `${item_id}-${direction}`, item_id, direction, stability: null, difficulty: null, last_review: null, reviews: 0, due_date: now, created_at: now };
 }
 
 export const KNOWN = 3; // days of FSRS stability: reached by remembering it again on a later day

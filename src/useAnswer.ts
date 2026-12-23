@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { transcribe } from './api';
 
+/** As a `ref`: what has just appeared takes the focus, so a keyboard or screen reader is not left behind. */
+export const focusNew = (el: HTMLElement | null) => el?.focus();
+
 /** What the learner said or typed, and the transcript to check before anything is graded. */
 export function useAnswer() {
   const [answer, setAnswer] = useState('');

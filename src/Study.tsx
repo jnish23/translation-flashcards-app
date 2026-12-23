@@ -1,64 +1,84 @@
-import { useState } from 'react';
 import type { Collection } from './backup';
+import { PatternParts } from './Card';
 import { Kanji } from './Kanji';
-import { nextForm, type Pattern, PATTERNS, patternItems, progressOf, startPattern } from './patterns';
-import { Examples, PatternParts } from './Practice';
+import { formForToday, learning, nextForm, type Pattern, PATH, progressOf } from './patterns';
 import { Roleplay } from './Roleplay';
+import type { Scene } from './scenes';
 
 type Commit = (records: Partial<Collection>) => Promise<boolean>;
 
 const SECTIONS = [['talk', 'Role-play'], ['grammar', 'Grammar'], ['kanji', 'Kanji']] as const;
+export type Section = typeof SECTIONS[number][0];
 
 /** `data` includes deleted items. `live` is the phrases, and `study` the kanji section's own cards. */
-export function Study({ data, live, study, commit }: { data: Collection; live: Collection; study: Collection; commit: Commit }) {
-  const [section, setSection] = useState<typeof SECTIONS[number][0]>('talk');
+export function Study({ data, live, study, commit, section, onSection, scene, onScene, onTeach }: {
+  data: Collection; live: Collection; study: Collection; commit: Commit;
+  section: Section; onSection: (section: Section) => void;
+  scene: Scene | null; onScene: (scene: Scene | null) => void;
+  onTeach: (pattern: Pattern) => void;
+}) {
   return (
     <div className="phrases-view">
       <div className="section-choice" role="group" aria-label="What to study">
-        {SECTIONS.map(([id, label]) => <button key={id} aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>)}
+        {SECTIONS.map(([id, label]) => <button key={id} aria-pressed={section === id} onClick={() => onSection(id)}>{label}</button>)}
       </div>
       {/* Hidden, not removed, so a conversation is still there afterwards. */}
-      <div hidden={section !== 'talk'}><Roleplay data={data} commit={commit} /></div>
-      {section === 'grammar' && <Drills data={data} commit={commit} />}
+      <div hidden={section !== 'talk'}><Roleplay data={data} commit={commit} scene={scene} onScene={onScene} /></div>
+      {section === 'grammar' && <Grammar data={{ ...live, items: data.items.filter((i) => !i.kind) }} onTeach={onTeach} />}
       {section === 'kanji' && <Kanji cards={live.items} study={study} commit={commit} />}
     </div>
   );
 }
 
-/** The grammar path, in teaching order, then the tone drills. Any of them can be added early. */
-function Drills({ data, commit }: { data: Collection; commit: Commit }) {
-  const next = nextForm(data);
+/** One form to do next and the few in progress. The rest are out of the way: the app chooses. */
+function Grammar({ data, onTeach }: { data: Collection; onTeach: (pattern: Pattern) => void }) {
+  const today = formForToday(data);
+  const next = today ?? nextForm(data);
+  const now = learning(data);
+  const met = PATH.filter((p) => progressOf(p, data).state !== 'new').length;
+  const title = (p: Pattern) => <strong lang={p.register ? undefined : 'ja'}>{p.form}</strong>;
   return (
     <>
-      <p className="input-hint">Practice teaches these one at a time, from the top. The next one comes once you have remembered most of the sentences of the one before on a later day. You can also add any of them yourself. All were written by an AI model and are unverified.</p>
-      {([['Grammar path', false], ['Same message, different listener', true]] as const).map(([title, register]) => (
-        <section key={title} className="notes">
-          <h2>{title}</h2>
+      <section className="notes">
+        <h2>{today || !next ? 'Next' : 'Enough for today'}</h2>
+        {next ? (
+          <div className="note">
+            <p className="form-name">{title(next)}</p>
+            <p>{next.meaning}</p>
+            {!today && <p className="input-hint">{now.length ? 'Practise the ones below first. This comes by itself when they are going well.' : 'This comes by itself tomorrow, or when fewer reviews are waiting.'}</p>}
+            <button className={today ? 'translate-btn' : 'export-btn'} onClick={() => onTeach(next)}>{today ? 'Start' : 'Do it now anyway'}</button>
+          </div>
+        ) : <p>You have met every form.</p>}
+      </section>
+      {now.length > 0 && (
+        <section className="notes">
+          <h2>Learning now</h2>
           <ul className="phrase-list">
-            {PATTERNS.filter((p) => !!p.register === register).map((p) => <li key={p.id}><PatternCard pattern={p} next={p === next} data={data} commit={commit} /></li>)}
+            {now.slice(0, 3).map((p) => {
+              const { remembered, total } = progressOf(p, data);
+              return <li key={p.id} className="note"><p>{title(p)} {p.meaning}</p><p className="input-hint">{remembered} of {total} sentences remembered on a later day</p></li>;
+            })}
           </ul>
         </section>
-      ))}
+      )}
+      <details className="phrase all-forms">
+        <summary>All forms: {met} of {PATH.length} met</summary>
+        <p className="input-hint">You never need to open this. The app picks the next one for you. All were written by an AI model and are unverified.</p>
+        <ul className="phrase-list">
+          {PATH.map((p) => {
+            const { state } = progressOf(p, data);
+            return (
+              <li key={p.id}>
+                <details className="phrase">
+                  <summary><span className="phrase-row__kanji" lang={p.register ? undefined : 'ja'}>{p.form}</span><span>{p.meaning}</span>{state !== 'new' && <span><span className="tag tag--verified">{state === 'done' ? 'Learned' : 'Learning'}</span></span>}</summary>
+                  <PatternParts pattern={p} />
+                  <button className="export-btn" onClick={() => onTeach(p)}>{state === 'new' ? 'Learn this one' : 'Do the lesson again'}</button>
+                </details>
+              </li>
+            );
+          })}
+        </ul>
+      </details>
     </>
-  );
-}
-
-function PatternCard({ pattern, next, data, commit }: { pattern: Pattern; next: boolean; data: Collection; commit: Commit }) {
-  const all = patternItems(pattern);
-  const missing = startPattern(pattern, data);
-  const { state, remembered, total } = progressOf(pattern, data);
-
-  return (
-    <details className="phrase">
-      <summary>
-        <span className="phrase-row__kanji" lang={pattern.register ? undefined : 'ja'}>{pattern.form}</span>
-        <span>{pattern.meaning}</span>
-        {next && <span><span className="tag tag--child">Next</span></span>}
-        {total > 0 && <span><span className="tag tag--verified">{state === 'done' ? 'Learned' : 'Learning'}, {remembered} of {total} remembered</span></span>}
-      </summary>
-      <PatternParts pattern={pattern} />
-      <Examples items={all} />
-      {missing.items.length > 0 && <button className="export-btn" onClick={() => void commit(missing)}>Add {missing.items.length} to practice</button>}
-    </details>
   );
 }

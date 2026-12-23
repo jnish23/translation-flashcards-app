@@ -1,8 +1,11 @@
 import { toRomaji } from 'wanakana';
 import type { Collection } from './backup.js';
-import { buildQueue, knownIds, newSchedule } from './schedule.js';
+import { hiragana } from './grading.js';
+import { buildQueue, dueReviews, knownIds, newSchedule } from './schedule.js';
 import type { Audience, Item, Schedule } from './types.js';
 
+/** One word to change into the form. `also` holds other right answers, in kana. */
+export type Make = [word: string, reading: string, gloss: string, answer: string, answerReading: string, ...also: string[]];
 type Example = [audience: Audience, situation: string, english: string, kanji: string, reading: string, note?: string];
 
 export interface Pattern {
@@ -12,6 +15,8 @@ export interface Pattern {
   build: string[]; // the reusable parts, in order
   hook: string; // a short way to remember it
   register?: true; // one message for different listeners: the tone is the point, so no form is required
+  wrong?: [string, string]; // what the first example could be mistaken for, for the opening guess
+  make?: Make[]; // words to change in the lesson. Every grammar form has these; a tone drill has neither
   examples: Example[];
 }
 
@@ -23,6 +28,12 @@ export const PATTERNS: Pattern[] = [
     id: 'naide', form: '〜ないで', meaning: "Please don't",
     build: ['Plain negative: 投げる → 投げない', 'Add で: 投げないで', 'Add ね to soften it'],
     hook: 'ない is "not". で leaves the sentence open, so it sounds like a request and not an order.',
+    wrong: ["You didn't throw your food.", "It's okay to throw your food."],
+    make: [
+      ['触る', 'さわる', 'touch', '触らないで', 'さわらないで', '触らないでください', 'さわらないでください'],
+      ['開ける', 'あける', 'open', '開けないで', 'あけないで', '開けないでください', 'あけないでください'],
+      ['押す', 'おす', 'push', '押さないで', 'おさないで', '押さないでください', 'おさないでください'],
+    ],
     examples: [
       ['child', 'Meals: food is flying', "Don't throw your food.", 'ごはん投げないでね。', 'ごはんなげないでね。'],
       ['child', 'In a shop', "Don't run inside the shop.", 'お店の中で走らないでね。', 'おみせのなかではしらないでね。'],
@@ -34,6 +45,12 @@ export const PATTERNS: Pattern[] = [
     id: 'temoii', form: '〜てもいい', meaning: "It's okay to / May I?",
     build: ['て form: 食べる → 食べて', 'Add も: 食べても', 'Add いい: 食べてもいい'],
     hook: 'Literally "even if you do it, it is good".',
+    wrong: ['You have to eat it now.', "You mustn't eat it yet."],
+    make: [
+      ['見る', 'みる', 'look at', '見てもいい', 'みてもいい'],
+      ['飲む', 'のむ', 'drink', '飲んでもいい', 'のんでもいい'],
+      ['使う', 'つかう', 'use', '使ってもいい', 'つかってもいい'],
+    ],
     examples: [
       ['child', 'Meals: the food has cooled down', 'You can eat it now.', 'もう食べてもいいよ。', 'もうたべてもいいよ。'],
       ['child', 'At the park, on the picnic sheet', 'You can take your shoes off here.', 'ここで靴脱いでもいいよ。', 'ここでくつぬいでもいいよ。'],
@@ -45,6 +62,12 @@ export const PATTERNS: Pattern[] = [
     id: 'chadame', form: '〜ちゃだめ', meaning: "You mustn't",
     build: ['て form: 触る → 触って', 'て becomes ちゃ, and で becomes じゃ: 触っちゃ, 飲んじゃ', 'Add だめ: 触っちゃだめ'],
     hook: 'The spoken squeeze of ては: "as for doing that, no good".',
+    wrong: ["Try touching that. It's hot.", "You touched that. It's hot."],
+    make: [
+      ['押す', 'おす', 'push', '押しちゃだめ', 'おしちゃだめ'],
+      ['投げる', 'なげる', 'throw', '投げちゃだめ', 'なげちゃだめ'],
+      ['噛む', 'かむ', 'bite', '噛んじゃだめ', 'かんじゃだめ'],
+    ],
     examples: [
       ['child', 'In the kitchen', "You mustn't touch that. It's hot.", '触っちゃだめだよ。熱いよ。', 'さわっちゃだめだよ。あついよ。'],
       ['child', 'Walking near cars', "You mustn't go out into the road.", '道路に出ちゃだめだよ。', 'どうろにでちゃだめだよ。'],
@@ -54,8 +77,14 @@ export const PATTERNS: Pattern[] = [
   },
   {
     id: 'you', form: '〜よう / 〜おう', meaning: "Let's",
-    build: ['う verbs: change the last sound to its お version, then add う: 行く → 行こう', 'る verbs: る becomes よう: 食べる → 食べよう', 'する → しよう, 来る → 来よう'],
+    build: ['う verbs: change the last sound to its お version, then add う: 行く → 行こう', 'る verbs: る becomes よう: 食べる → 食べよう', 'する → しよう, 来る (くる) → 来よう (こよう)'],
     hook: 'う verbs move to a long お sound: "oh, let\'s!"',
+    wrong: ['Did you put the toys away?', "You mustn't put the toys away."],
+    make: [
+      ['帰る', 'かえる', 'go home (an う verb)', '帰ろう', 'かえろう'],
+      ['寝る', 'ねる', 'go to sleep', '寝よう', 'ねよう'],
+      ['遊ぶ', 'あそぶ', 'play', '遊ぼう', 'あそぼう'],
+    ],
     examples: [
       ['child', 'Tidying up', "Let's put the toys away.", 'おもちゃ片付けよう。', 'おもちゃかたづけよう。'],
       ['child', 'At the zoo', "Let's go and see the giraffe.", 'きりんさん見に行こう。', 'きりんさんみにいこう。'],
@@ -67,6 +96,12 @@ export const PATTERNS: Pattern[] = [
     id: 'tekara', form: '〜てから', meaning: 'After doing, and only then',
     build: ['て form: はく → はいて', 'Add から: はいてから'],
     hook: 'から is "from": from the point where that is done.',
+    wrong: ["Let's brush your teeth after we read a book.", "Let's read a book while we brush your teeth."],
+    make: [
+      ['食べる', 'たべる', 'eat', '食べてから', 'たべてから'],
+      ['洗う', 'あらう', 'wash', '洗ってから', 'あらってから'],
+      ['飲む', 'のむ', 'drink', '飲んでから', 'のんでから'],
+    ],
     examples: [
       ['child', 'Bedtime', "Let's read a book after we brush your teeth.", '歯みがきしてから、絵本読もうね。', 'はみがきしてから、えほんよもうね。'],
       ['child', 'At the front door', "Let's go after you put your socks on.", '靴下はいてから行こうね。', 'くつしたはいてからいこうね。'],
@@ -78,6 +113,12 @@ export const PATTERNS: Pattern[] = [
     id: 'tara', form: '〜たら', meaning: 'When, once, or if',
     build: ['Past plain form: 洗う → 洗った', 'Add ら: 洗ったら'],
     hook: 'Past form + ら: imagine it is already done, then say what comes next.',
+    wrong: ["Let's wash our hands after the snack.", "You washed your hands, but there's no snack."],
+    make: [
+      ['食べる', 'たべる', 'eat', '食べたら', 'たべたら'],
+      ['帰る', 'かえる', 'go home (an う verb)', '帰ったら', 'かえったら'],
+      ['飲む', 'のむ', 'drink', '飲んだら', 'のんだら'],
+    ],
     examples: [
       ['child', 'Before a snack', "Once you've washed your hands, let's have a snack.", '手を洗ったら、おやつ食べようね。', 'てをあらったら、おやつたべようね。'],
       ['child', 'On the toilet or potty', "Tell me when you're done.", '終わったら教えてね。', 'おわったらおしえてね。'],
@@ -89,6 +130,12 @@ export const PATTERNS: Pattern[] = [
     id: 'nakya', form: '〜なきゃ', meaning: 'Have to',
     build: ['Plain negative: 帰る → 帰らない', 'ない becomes なきゃ: 帰らなきゃ', 'More complete: 帰らなきゃいけない'],
     hook: 'Short for "if I don\'t, it won\'t do". The second half is left unsaid.',
+    wrong: ["We don't have to go home yet.", "Let's not go home yet."],
+    make: [
+      ['寝る', 'ねる', 'go to sleep', '寝なきゃ', 'ねなきゃ', '寝なきゃいけない', 'ねなきゃいけない'],
+      ['買う', 'かう', 'buy', '買わなきゃ', 'かわなきゃ', '買わなきゃいけない', 'かわなきゃいけない'],
+      ['する', 'する', 'do', 'しなきゃ', 'しなきゃ', 'しなきゃいけない'],
+    ],
     examples: [
       ['child', 'Leaving the park', 'We have to go home now.', 'もう帰らなきゃね。', 'もうかえらなきゃね。'],
       ['child', 'Back from outside', 'We have to wash our hands.', '手を洗わなきゃね。', 'てをあらわなきゃね。'],
@@ -100,6 +147,12 @@ export const PATTERNS: Pattern[] = [
     id: 'temiru', form: '〜てみる', meaning: 'Try doing it and see',
     build: ['て form: 食べる → 食べて', 'Add みる, which changes like any る verb: 食べてみて, 食べてみたい'],
     hook: 'みる is "see": do it and see.',
+    wrong: ['You already had a bite.', "Don't eat it in one bite."],
+    make: [
+      ['着る', 'きる', 'put on', '着てみる', 'きてみる'],
+      ['飲む', 'のむ', 'drink', '飲んでみる', 'のんでみる'],
+      ['聞く', 'きく', 'ask', '聞いてみる', 'きいてみる'],
+    ],
     examples: [
       ['child', 'Meals: a new food', 'Try a bite.', '一口食べてみて。', 'ひとくちたべてみて。'],
       ['child', 'At the playground', 'Do you want to try going down the slide?', 'すべり台、すべってみる？', 'すべりだい、すべってみる？'],
@@ -111,10 +164,16 @@ export const PATTERNS: Pattern[] = [
     id: 'tekureru', form: '〜てくれる', meaning: 'Do it for me',
     build: ['て form: 取る → 取って', 'Add くれる: 取ってくれる', 'Thanking: 取ってくれて、ありがとう'],
     hook: 'くれる points at me: the kindness comes my way.',
+    wrong: ['May I take that?', 'Shall I pass you that?'],
+    make: [
+      ['開ける', 'あける', 'open', '開けてくれる', 'あけてくれる'],
+      ['待つ', 'まつ', 'wait', '待ってくれる', 'まってくれる'],
+      ['貸す', 'かす', 'lend', '貸してくれる', 'かしてくれる'],
+    ],
     examples: [
       ['child', 'Tidying up together', 'Can you pass me that?', 'それ取ってくれる？', 'それとってくれる？'],
       ['child', 'After carrying the shopping', 'Thank you for helping.', '手伝ってくれてありがとう。', 'てつだってくれてありがとう。'],
-      ['friend', 'Your hands are full', 'Can you hold this for a second?', 'ちょっとこれ持っててくれる？', 'ちょっとこれもっててくれる？'],
+      ['friend', 'Your hands are full', 'Can you hold this for a second?', 'ちょっとこれ持っててくれる？', 'ちょっとこれもっててくれる？', '持ってて is short for 持っていて, "be holding". 持ってくれる？ is closer to "can you carry it?"'],
       ['stranger', 'Leaving the park: their child played with yours', 'Thank you for playing with my child today.', '今日はうちの子と遊んでくれて、ありがとうございました。', 'きょうはうちのことあそんでくれて、ありがとうございました。', 'Past tense, because the playing is over. If the adult had done the playing, 遊んでくださって would be more respectful.'],
     ],
   },
@@ -122,6 +181,12 @@ export const PATTERNS: Pattern[] = [
     id: 'chau', form: '〜ちゃう', meaning: 'End up doing, or do completely',
     build: ['て form: 忘れる → 忘れて', 'て becomes ちゃう, and で becomes じゃう: 忘れちゃう, 飲んじゃう', 'Usually in the past: 忘れちゃった', 'The full form is 〜てしまう'],
     hook: 'It is done, and there is no taking it back: "oops", or "all gone".',
+    wrong: ["Oh, it's about to fall.", "Oh, don't drop it."],
+    make: [
+      ['寝る', 'ねる', 'fall asleep', '寝ちゃう', 'ねちゃう', 'ねてしまう', '寝てしまう', 'ねちゃった', '寝ちゃった', 'ねてしまった', '寝てしまった'],
+      ['こぼす', 'こぼす', 'spill', 'こぼしちゃう', 'こぼしちゃう', 'こぼしてしまう', 'こぼしちゃった', 'こぼしてしまった'],
+      ['飲む', 'のむ', 'drink', '飲んじゃう', 'のんじゃう', 'のんでしまう', '飲んでしまう', 'のんじゃった', '飲んじゃった', 'のんでしまった', '飲んでしまった'],
+    ],
     examples: [
       ['child', 'A toy slips off the table', 'Oh, it fell.', 'あ、落ちちゃったね。', 'あ、おちちゃったね。'],
       ['child', 'An empty plate', 'You ate it all up!', '全部食べちゃったね！', 'ぜんぶたべちゃったね！'],
@@ -133,6 +198,12 @@ export const PATTERNS: Pattern[] = [
     id: 'sugiru', form: '〜すぎる', meaning: 'Too much',
     build: ['Verb stem: 食べます → 食べすぎる', 'Adjective without い: 熱い → 熱すぎる'],
     hook: 'すぎる is "to pass by": it went past the right amount.',
+    wrong: ['You ate it fast, huh?', "You didn't eat much, huh?"],
+    make: [
+      ['飲む', 'のむ', 'drink', '飲みすぎる', 'のみすぎる'],
+      ['小さい', 'ちいさい', 'small', '小さすぎる', 'ちいさすぎる'],
+      ['寝る', 'ねる', 'sleep', '寝すぎる', 'ねすぎる'],
+    ],
     examples: [
       ['child', 'After a big dinner', 'You ate too much, huh?', '食べすぎちゃったね。', 'たべすぎちゃったね。'],
       ['child', 'Running a bath', "It's too hot, so let's wait a bit.", '熱すぎるから、ちょっと待とうね。', 'あつすぎるから、ちょっとまとうね。'],
@@ -144,6 +215,12 @@ export const PATTERNS: Pattern[] = [
     id: 'sou', form: '〜そう', meaning: 'Looks like, or about to',
     build: ['Adjective without い: おいしい → おいしそう', 'Exceptions: いい → よさそう, ない → なさそう. And かわいそう means "poor thing", not "looks cute"', 'Verb stem: 落ちます → 落ちそう', 'Careful: 寒いそうです, with い kept, means "I hear it is cold"'],
     hook: 'Judging by the look: cut the ending off, because you have not confirmed it yet.',
+    wrong: ["That was yummy, wasn't it?", "I hear that's yummy."],
+    make: [
+      ['楽しい', 'たのしい', 'fun', '楽しそう', 'たのしそう'],
+      ['痛い', 'いたい', 'painful', '痛そう', 'いたそう'],
+      ['泣く', 'なく', 'cry', '泣きそう', 'なきそう'],
+    ],
     examples: [
       ['child', 'Meals: food arrives', 'That looks yummy.', 'おいしそうだね。', 'おいしそうだね。'],
       ['child', 'Bedtime', 'You look sleepy.', '眠そうだね。', 'ねむそうだね。'],
@@ -153,8 +230,14 @@ export const PATTERNS: Pattern[] = [
   },
   {
     id: 'eru', form: '〜える / 〜られる', meaning: 'Can',
-    build: ['う verbs: change the last sound to its え version, then add る: 読む → 読める', 'る verbs: る becomes られる: 数える → 数えられる', 'する → できる, 来る → 来られる'],
+    build: ['う verbs: change the last sound to its え version, then add る: 読む → 読める', 'る verbs: る becomes られる: 数える → 数えられる', 'する → できる, 来る (くる) → 来られる (こられる)'],
     hook: 'う verbs move to the え sound for "able".',
+    wrong: ['Did you climb the stairs by yourself?', 'Do you want to climb the stairs by yourself?'],
+    make: [
+      ['飲む', 'のむ', 'drink', '飲める', 'のめる'],
+      ['食べる', 'たべる', 'eat', '食べられる', 'たべられる', 'たべれる', '食べれる'],
+      ['泳ぐ', 'およぐ', 'swim', '泳げる', 'およげる'],
+    ],
     examples: [
       ['child', 'On the stairs', 'Can you climb the stairs by yourself?', '一人で階段のぼれる？', 'ひとりでかいだんのぼれる？'],
       ['child', 'Playing with blocks', 'You can count to ten? Wow!', '十まで数えられるの？すごいね！', 'じゅうまでかぞえられるの？すごいね！'],
@@ -166,6 +249,12 @@ export const PATTERNS: Pattern[] = [
     id: 'younaru', form: '〜ようになる', meaning: 'Has come to, can now',
     build: ['Dictionary or "can" form: 歩ける', 'Add ように: 歩けるように', 'Add なる, usually past: 歩けるようになった'],
     hook: 'なる is "become": it did not use to happen, and now it does.',
+    wrong: ['You want to put your shoes on by yourself!', 'Please put your shoes on by yourself!'],
+    make: [
+      ['話せる', 'はなせる', 'can speak', '話せるようになる', 'はなせるようになる', 'はなせるようになった', '話せるようになった'],
+      ['食べる', 'たべる', 'eat', '食べるようになる', 'たべるようになる', 'たべるようになった', '食べるようになった', 'たべられるようになる', '食べられるようになる', 'たべられるようになった', '食べられるようになった'],
+      ['できる', 'できる', 'can do', 'できるようになる', 'できるようになる', 'できるようになった'],
+    ],
     examples: [
       ['child', 'Praising at the front door', 'You can put your shoes on by yourself now!', '一人で靴はけるようになったね！', 'ひとりでくつはけるようになったね！'],
       ['friend', 'Talking about the baby', 'The baby sleeps until morning now.', '赤ちゃん、朝まで寝るようになったよ。', 'あかちゃん、あさまでねるようになったよ。'],
@@ -177,6 +266,12 @@ export const PATTERNS: Pattern[] = [
     id: 'takoto', form: '〜たことがある', meaning: 'Have done before',
     build: ['Past plain form: 行く → 行った', 'Add ことがある: 行ったことがある', 'が often drops in speech: 行ったことある？'],
     hook: 'こと is "experience" here: I have the experience of having gone.',
+    wrong: ['Did you see this yesterday?', 'Do you want to see this?'],
+    make: [
+      ['食べる', 'たべる', 'eat', '食べたことがある', 'たべたことがある', 'たべたことある', '食べたことある'],
+      ['乗る', 'のる', 'ride (an う verb)', '乗ったことがある', 'のったことがある', 'のったことある', '乗ったことある'],
+      ['する', 'する', 'do', 'したことがある', 'したことがある', 'したことある'],
+    ],
     examples: [
       ['child', 'Looking at an insect', 'Have you seen one of these before?', 'これ、見たことある？', 'これ、みたことある？'],
       ['friend', 'Choosing food', 'Have you ever eaten natto?', '納豆食べたことある？', 'なっとうたべたことある？'],
@@ -188,6 +283,12 @@ export const PATTERNS: Pattern[] = [
     id: 'houga', form: '〜ほうがいい', meaning: 'You should, it would be better to',
     build: ['Past plain form: 着る → 着た', 'Add ほうがいい: 着たほうがいい', 'Advising against, use the plain negative: 触らないほうがいい'],
     hook: 'ほう is "side": the side where you did it is the better one.',
+    wrong: ['You put your jacket on. Well done.', "You don't need your jacket."],
+    make: [
+      ['寝る', 'ねる', 'go to sleep', '寝たほうがいい', 'ねたほうがいい'],
+      ['飲む', 'のむ', 'drink', '飲んだほうがいい', 'のんだほうがいい'],
+      ['聞く', 'きく', 'ask', '聞いたほうがいい', 'きいたほうがいい'],
+    ],
     examples: [
       ['child', 'Going out on a cold day', 'You should put your jacket on.', '上着、着たほうがいいよ。', 'うわぎ、きたほうがいいよ。'],
       ['child', 'Your child reaches for something on the ground', "It's dirty, so you'd better not touch it.", '汚いから、触らないほうがいいよ。', 'きたないから、さわらないほうがいいよ。'],
@@ -199,6 +300,12 @@ export const PATTERNS: Pattern[] = [
     id: 'teoku', form: '〜ておく / 〜とく', meaning: 'Do it ahead, or leave it that way',
     build: ['て form: 置く → 置いて', 'Add おく: 置いておく', 'In speech ておく becomes とく, and でおく becomes どく: 置いとく, 読んどく'],
     hook: 'おく is "put": you do it now and leave it in place for later.',
+    wrong: ["Let's take the toy with us.", 'Did you leave the toy here?'],
+    make: [
+      ['作る', 'つくる', 'make', '作っておく', 'つくっておく', 'つくっとく', '作っとく'],
+      ['洗う', 'あらう', 'wash', '洗っておく', 'あらっておく', 'あらっとく', '洗っとく'],
+      ['調べる', 'しらべる', 'look up', '調べておく', 'しらべておく', 'しらべとく', '調べとく'],
+    ],
     examples: [
       ['child', 'Mealtime: a toy in hand', "Let's leave the toy here.", 'おもちゃ、ここに置いておこうね。', 'おもちゃ、ここにおいておこうね。'],
       ['child', 'Getting ready to go out', "Let's go to the toilet before we leave.", '出かける前に、トイレ行っとこうね。', 'でかけるまえに、トイレいっとこうね。'],
@@ -210,6 +317,12 @@ export const PATTERNS: Pattern[] = [
     id: 'nagara', form: '〜ながら', meaning: 'While doing',
     build: ['Verb stem: 歩きます → 歩き', 'Add ながら: 歩きながら', 'The main action comes last: 歌いながら歩く'],
     hook: 'One person, two actions at once. The last one is the main one.',
+    wrong: ['Eat first, and then go for a walk.', "Let's not eat after our walk."],
+    make: [
+      ['聞く', 'きく', 'listen', '聞きながら', 'ききながら'],
+      ['見る', 'みる', 'watch', '見ながら', 'みながら'],
+      ['飲む', 'のむ', 'drink', '飲みながら', 'のみながら'],
+    ],
     examples: [
       ['child', 'Meals: up from the table', "Don't walk around while you're eating.", '食べながら歩かないでね。', 'たべながらあるかないでね。'],
       ['child', 'Tidying up', "Let's sing while we tidy up.", '歌いながら片付けよう。', 'うたいながらかたづけよう。'],
@@ -221,6 +334,12 @@ export const PATTERNS: Pattern[] = [
     id: 'mitai', form: '〜みたい', meaning: 'It seems, or it is like',
     build: ['Plain form: 閉まってる → 閉まってるみたい', 'Noun or な adjective, with nothing between: 雨みたい, 元気みたい', 'Before a noun みたいな, before a verb みたいに: 猫みたいな声'],
     hook: 'You are working it out from what you see or hear. 〜そう is only a first look: 雨が降りそう has not started yet.',
+    wrong: ['I want to see the cloud and the rabbit.', 'The rabbit is looking at that cloud.'],
+    make: [
+      ['寝てる', 'ねてる', 'is asleep', '寝てるみたい', 'ねてるみたい'],
+      ['夢', 'ゆめ', 'a dream', '夢みたい', 'ゆめみたい'],
+      ['眠い', 'ねむい', 'sleepy', '眠いみたい', 'ねむいみたい'],
+    ],
     examples: [
       ['child', 'Looking up at the sky', 'That cloud looks like a rabbit.', 'あの雲、うさぎみたいだね。', 'あのくも、うさぎみたいだね。'],
       ['child', 'You hear drops on the window', 'It seems to be raining outside.', '外、雨みたいだね。', 'そと、あめみたいだね。'],
@@ -230,8 +349,14 @@ export const PATTERNS: Pattern[] = [
   },
   {
     id: 'ba', form: '〜ば', meaning: 'If',
-    build: ['う verbs: change the last sound to its え version, then add ば: 押す → 押せば', 'る verbs: る becomes れば: 食べる → 食べれば', 'する → すれば, 来る → 来れば', 'Adjectives: い becomes ければ: 安い → 安ければ. いい → よければ'],
+    build: ['う verbs: change the last sound to its え version, then add ば: 押す → 押せば', 'る verbs: る becomes れば: 食べる → 食べれば', 'する → すれば, 来る (くる) → 来れば (くれば)', 'Adjectives: い becomes ければ: 安い → 安ければ. いい → よければ', '〜ばいい asks or says what to do: どうすればいい？ "what should I do?"'],
     hook: 'It answers "what does it take?": do this, and that follows.',
+    wrong: ['Press here after it opens.', "It opened, so don't press here."],
+    make: [
+      ['飲む', 'のむ', 'drink', '飲めば', 'のめば'],
+      ['見る', 'みる', 'look', '見れば', 'みれば'],
+      ['寒い', 'さむい', 'cold', '寒ければ', 'さむければ'],
+    ],
     examples: [
       ['child', 'In front of a button door', 'If you press here, it opens.', 'ここを押せば、開くよ。', 'ここをおせば、あくよ。'],
       ['child', 'Your child is upset at failing', "If you practise, you'll be able to do it.", '練習すれば、できるようになるよ。', 'れんしゅうすれば、できるようになるよ。'],
@@ -243,6 +368,12 @@ export const PATTERNS: Pattern[] = [
     id: 'noni', form: '〜のに', meaning: 'Even though',
     build: ['Plain form: 食べた → 食べたのに', 'Nouns and な adjectives add な: 休みなのに', 'It can end a sentence, with the rest unsaid: 買ったのに…'],
     hook: 'It carries surprise or disappointment: this is not what you expected.',
+    wrong: ["You haven't eaten yet, so you're hungry?", "If you eat now, you won't get hungry."],
+    make: [
+      ['飲んだ', 'のんだ', 'drank', '飲んだのに', 'のんだのに'],
+      ['静か', 'しずか', 'quiet (な adjective)', '静かなのに', 'しずかなのに'],
+      ['高い', 'たかい', 'expensive', '高いのに', 'たかいのに'],
+    ],
     examples: [
       ['child', 'Asked for a snack straight after lunch', "You just ate, and you're hungry already?", 'さっき食べたのに、もうおなかすいたの？', 'さっきたべたのに、もうおなかすいたの？'],
       ['child', 'At the front door in winter', "It's cold, and you don't want your jacket?", '寒いのに、上着いらないの？', 'さむいのに、うわぎいらないの？'],
@@ -252,8 +383,14 @@ export const PATTERNS: Pattern[] = [
   },
   {
     id: 'saseru', form: '〜せる / 〜させる', meaning: 'Let, or make, someone do',
-    build: ['う verbs: change the last sound to its あ version, then add せる: 飲む → 飲ませる', 'Verbs ending in う use わ: 払う → 払わせる', 'る verbs: る becomes させる: 食べる → 食べさせる', 'する → させる, 来る → 来させる'],
+    build: ['う verbs: change the last sound to its あ version, then add せる: 飲む → 飲ませる', 'Verbs ending in う use わ: 払う → 払わせる', 'る verbs: る becomes させる: 食べる → 食べさせる', 'する → させる, 来る (くる) → 来させる (こさせる)', 'To ask "let me", use its て form: やらせて'],
     hook: 'One form for both "let" and "make". The situation tells you which.',
+    wrong: ['My kid only wants sweets on weekends.', 'I only eat sweets on weekends.'],
+    make: [
+      ['遊ぶ', 'あそぶ', 'play', '遊ばせる', 'あそばせる'],
+      ['手伝う', 'てつだう', 'help', '手伝わせる', 'てつだわせる'],
+      ['考える', 'かんがえる', 'think about it', '考えさせる', 'かんがえさせる'],
+    ],
     examples: [
       ['friend', 'Talking about sweets', 'I only let my kid eat sweets on weekends.', 'お菓子は週末だけ食べさせてるよ。', 'おかしはしゅうまつだけたべさせてるよ。'],
       ['friend', 'Asking your partner', 'Can you give our kid the medicine?', '子どもに薬飲ませてくれる？', 'こどもにくすりのませてくれる？'],
@@ -277,7 +414,7 @@ export const PATTERNS: Pattern[] = [
     hook: 'よかったら, "if you like", makes it easy to say no.',
     examples: [
       ['child', 'Snack time', 'Do you want some?', '食べる？', 'たべる？'],
-      ['friend', 'You brought snacks', 'Do you want some, if you like?', 'よかったら食べる？', 'よかったらたべる？'],
+      ['friend', 'You brought snacks', 'Want some? Only if you feel like it.', 'よかったら食べる？', 'よかったらたべる？'],
       ['stranger', 'You brought snacks to the park', 'Would you like some?', 'よかったら、いかがですか？', 'よかったら、いかがですか？'],
     ],
   },
@@ -311,22 +448,48 @@ export function requiredForm(item: Pick<Item, 'pattern'>): string | null {
   return pattern && !pattern.register ? pattern.form : null;
 }
 
+// Which example a lesson uses for what. The first is the one to understand; the rest come in the days after.
+export const TRY = 1; // asked before teaching anything
+export const SAY = 2; // said at the end, not seen until then
+
 export function patternItems(pattern: Pattern, now = Date.now()): Item[] {
   return pattern.examples.map(([audience, context, prompt, kanji, reading, note], i) => ({
     id: `pattern-${pattern.id}-${i + 1}`, prompt, context, audience, kanji, reading, romaji: toRomaji(reading),
     register: audience === 'stranger' ? 'polite' : 'casual', nuance: note ?? pattern.hook, kind: null, pattern: pattern.id,
     source: 'starter', source_model: 'claude-opus-5-6', verified_by: null, verified_at: null, deleted: false,
-    updated_at: new Date(now).toISOString(),
+    updated_at: new Date(0).toISOString(), // any real edit, from any device, is newer
     created_at: new Date(now + i).toISOString(), // a millisecond apart, to keep the order
   }));
 }
 
-/** What to save to start a drill. Ids are fixed, so one added again, or on another phone, keeps its progress. */
+/** Kanji that a phone keyboard may choose for the endings. */
+const plain = (s: string) => hiragana(s).replace('方が', 'ほうが').replace('過ぎ', 'すぎ').replace(/事(?=が?あ)/, 'こと').replace('駄目', 'だめ').replace(/良い(?=[よねだ]*$)/, 'いい');
+
+/** Is this the word in its new form? Compared by sound, or as written with kanji. A closing ね or よ is fine, but だ only where it is right: never のめるだよ. */
+export function makeFits(typed: string, [, , , ...answers]: Make): boolean {
+  const said = plain(typed);
+  return answers.map(plain).some((a) => said.startsWith(a) && (/(だめ|そう|みたい)$/.test(a) ? /^だ?よ?ね?$/ : /^よ?ね?$/).test(said.slice(a.length)));
+}
+
+/**
+ * What to save when a lesson is finished. Ids are fixed, so one taught again, or on another phone, keeps its progress.
+ * Two sentences are for today: the one said in the lesson, first, and the one tried before it. The others follow in
+ * 2 and 4 days, so that a form a day does not pile up.
+ */
 export function startPattern(pattern: Pattern, data: Pick<Collection, 'items' | 'schedules'>, now = Date.now()): { items: Item[]; schedules: Schedule[] } {
-  const items = patternItems(pattern, now).filter((i) => !data.items.some((have) => have.id === i.id && !have.deleted));
-  // A lesson shows the first two sentences, so ask for the others before those.
-  const asked = [...items.slice(2), ...items.slice(0, 2)].filter((i) => !data.schedules.some((s) => s.id === i.id));
-  return { items, schedules: asked.map((i, n) => ({ ...newSchedule(i.id, 'production', new Date(now + n).toISOString()), id: i.id })) };
+  const items = patternItems(pattern).flatMap((i): Item[] => {
+    const have = data.items.find((x) => x.id === i.id);
+    if (have && !have.deleted) return [];
+    // Newer than the deletion, or it would stay deleted on the other devices.
+    return [{ ...i, created_at: new Date(now).toISOString(), ...(have && { updated_at: new Date(now).toISOString() }) }];
+  });
+  const later = (days: number) => { const d = new Date(now); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + days); return d.toISOString(); };
+  const order = [SAY, TRY, ...pattern.examples.keys()].filter((n, at, all) => all.indexOf(n) === at);
+  const schedules = order.map((n, at) => {
+    const s = newSchedule(`pattern-${pattern.id}-${n + 1}`, 'production', new Date(now + at).toISOString());
+    return at < 2 ? s : { ...s, due_date: later((at - 1) * 2) };
+  });
+  return { items, schedules: schedules.filter((s) => !data.schedules.some((have) => have.id === s.id)) };
 }
 
 /** How far a drill has got. `remembered` counts sentences said correctly again on a later day. */
@@ -340,18 +503,60 @@ export function progressOf(pattern: Pattern, { items, schedules }: Pick<Collecti
   return { state, remembered, total: kept.length } as const;
 }
 
-/** The form to teach next: the first one not started, once most of the one before it is remembered. Older ones may slip without holding it up. */
-export function nextForm(data: Pick<Collection, 'items' | 'schedules'>): Pattern | null {
-  const path = PATTERNS.filter((p) => !p.register);
-  const at = path.findIndex((p) => progressOf(p, data).state === 'new');
-  return at === 0 || (at > 0 && progressOf(path[at - 1], data).state === 'done') ? path[at] : null;
+const TONES = PATTERNS.filter((p) => p.register);
+/** The teaching order: the grammar forms, with a tone drill after every third until those run out. */
+export const PATH = PATTERNS.filter((p) => !p.register).flatMap((p, i) => [p, ...(i % 3 === 2 ? TONES.slice((i - 2) / 3, (i + 1) / 3) : [])]);
+
+export const nextForm = (data: Pick<Collection, 'items' | 'schedules'>) => PATH.find((p) => progressOf(p, data).state === 'new') ?? null;
+export const learning = (data: Pick<Collection, 'items' | 'schedules'>) => PATH.filter((p) => progressOf(p, data).state === 'learning');
+
+const MAX_LEARNING = 3; // forms at once
+const MAX_DUE = 14; // reviews in the day, done or waiting. Both were chosen by simulation: see PROGRESS.md
+
+/** Forms met today. One sentence saved = already known; more = a lesson. */
+function metToday(items: Item[], now: Date) {
+  const today = items.filter((i) => i.pattern && new Date(i.created_at).toDateString() === now.toDateString());
+  const forms = new Set(today.map((i) => i.pattern));
+  return { forms: forms.size, taught: today.length > forms.size };
 }
 
-/** The next form, if today's session has room for all its sentences. */
+/** A form skipped because its one sentence was right, and that sentence has since been forgotten. It needs its lesson after all. */
+function lapsed({ items, attempts }: Collection): Pattern | undefined {
+  return PATH.find((p) => {
+    const saved = items.filter((i) => i.pattern === p.id); // with deleted ones: those were taught, and must stay deleted
+    if (saved.length !== 1 || saved[0].deleted || p.examples.length < 2) return false;
+    const last = attempts.filter((a) => a.scheduled && a.item_id === saved[0].id).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+    return last?.rating === 'again';
+  });
+}
+
+/** What Practice opens with: the next form, unless the learner has enough on already. At most one lesson, or two forms already known, a day. */
 export function formForToday(data: Collection, now = new Date()): Pattern | null {
-  const form = nextForm(data);
+  const { items, schedules, attempts } = data;
+  const { forms, taught } = metToday(items, now);
+  if (taught || forms > 1) return null;
+  const reviewed = attempts.filter((a) => a.scheduled && !a.was_new && new Date(a.at).toDateString() === now.toDateString()).length;
+  if (reviewed + dueReviews(items, schedules, attempts, now).length > MAX_DUE) return null;
+  const form = lapsed(data) ?? (learning(data).length < MAX_LEARNING ? nextForm(data) : null);
   if (!form) return null;
-  const added = startPattern(form, data, now.getTime() - 1000); // already due
-  const queue = buildQueue([...data.items, ...added.items], [...data.schedules, ...added.schedules], data.attempts, now);
-  return added.schedules.every((s) => queue.some((q) => q.id === s.id)) ? form : null;
+  // What it adds for today has to fit in today.
+  const added = startPattern(form, data, now.getTime() - 1000);
+  const queue = new Set(buildQueue([...items.filter((i) => !i.deleted), ...added.items], [...schedules, ...added.schedules], attempts, now).map((s) => s.id));
+  return added.schedules.every((s) => new Date(s.due_date) > now || queue.has(s.id)) ? form : null;
+}
+
+/** On a day without a new form: one whose latest answer was a miss in the last couple of days, to build again. */
+export function formToRefresh({ items, attempts }: Collection, now = new Date()): Pattern | null {
+  if (metToday(items, now).forms) return null;
+  const of = new Map(items.filter((i) => i.pattern && !i.deleted).map((i) => [i.id, i.pattern]));
+  const seen = new Set<string | null>();
+  for (const a of [...attempts].sort((x, y) => y.at.localeCompare(x.at))) {
+    if (now.getTime() - new Date(a.at).getTime() > 2.5 * 86_400_000) break;
+    const id = of.get(a.item_id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const pattern = PATTERNS.find((p) => p.id === id);
+    if (a.rating === 'again' && pattern?.make && new Date(a.at).toDateString() !== now.toDateString()) return pattern;
+  }
+  return null;
 }

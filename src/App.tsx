@@ -6,10 +6,13 @@ import { LEGACY_KEY, LEGACY_SAVED_KEY, load, openCollection, save } from './db';
 import { Learn } from './Learn';
 import { exportFile, installAndroidBack } from './native';
 import { Phrases } from './Phrases';
+import type { Pattern } from './patterns';
 import { Practice } from './Practice';
+import { type Scene, SCENES } from './scenes';
 import { buildQueue } from './schedule';
 import { Settings } from './Settings';
-import { Study } from './Study';
+import { say } from './speech';
+import { type Section, Study } from './Study';
 import './App.css';
 
 const VIEWS = [
@@ -26,6 +29,9 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
   const [data, setData] = useState(opened.data);
   const [unreadable, setUnreadable] = useState(opened.unreadable);
   const [error, setError] = useState('');
+  const [section, setSection] = useState<Section>('talk');
+  const [scene, setScene] = useState<Scene | null>(null);
+  const [asked, setAsked] = useState<Pattern | null>(null); // a grammar form chosen in Study, for Practice to teach
   const [restores, setRestores] = useState(0); // a restore starts a new practice session
 
   /** Saves first, then shows. Returns false, with a message on screen, if the device refused. */
@@ -65,19 +71,29 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
 
   // Deleted phrases stay in storage as markers. Only Settings, which backs them up, sees them.
   // The kanji section keeps its cards in the same place, with its own daily allowance, so split them here.
-  const [live, study] = useMemo(() => {
+  const [live, study, all] = useMemo(() => {
     const kanji = new Set(data.items.filter((i) => i.kind).map((i) => i.id));
     const pick = (mine: boolean) => ({
       items: data.items.filter((i) => !i.deleted && kanji.has(i.id) === mine),
       schedules: data.schedules.filter((s) => kanji.has(s.item_id) === mine),
       attempts: data.attempts.filter((a) => kanji.has(a.item_id) === mine),
     });
-    return [pick(false), pick(true)];
+    const phrases = pick(false);
+    return [phrases, pick(true), { ...phrases, items: data.items.filter((i) => !i.kind) }];
   }, [data]);
   const notes = live.items.filter((i) => !i.kanji);
   const badge: Partial<Record<View, number>> = { translate: notes.length };
-  badge.study = buildQueue(study.items, study.schedules, study.attempts).length;
+  const kanjiWaiting = buildQueue(study.items, study.schedules, study.attempts).length;
   badge.practice = buildQueue(live.items, live.schedules, live.attempts).length;
+  if (!badge.practice) badge.study = kanjiWaiting; // speaking comes first, so kanji only asks once that is done
+
+  // One thing to do next. A day with new grammar has had enough new talking, so it offers the kanji.
+  const today = new Date().toDateString();
+  const taught = live.items.some((i) => i.pattern && new Date(i.created_at).toDateString() === today);
+  const sceneToday = SCENES[Math.floor(Date.now() / 86_400_000) % SCENES.length];
+  const next = taught
+    ? (kanjiWaiting ? { label: `Kanji: ${kanjiWaiting} waiting`, go: () => { setSection('kanji'); setView('study'); } } : null)
+    : { label: `A short talk: ${(scene ?? sceneToday).title}`, go: () => { setSection('talk'); if (!scene) { say(sceneToday.opener.japanese); setScene(sceneToday); } setView('study'); } };
 
   return (
     <div className="app">
@@ -103,8 +119,8 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
           </div>
         )}
         {/* These two stay mounted, so looking something up does not lose an answer or a conversation. */}
-        <div hidden={view !== 'practice'}><Practice key={restores} data={live} commit={commit} onFinished={backUp} /></div>
-        <div hidden={view !== 'study'}><Study data={data} live={live} study={study} commit={commit} /></div>
+        <div hidden={view !== 'practice'}><Practice key={restores} data={live} all={all} commit={commit} asked={asked} onAsked={() => setAsked(null)} onFinished={backUp} next={next} /></div>
+        <div hidden={view !== 'study'}><Study data={data} live={live} study={study} commit={commit} section={section} onSection={setSection} scene={scene} onScene={setScene} onTeach={(p) => { setAsked(p); setView('practice'); }} /></div>
         {view === 'translate' && <Learn data={live} notes={notes} commit={commit} />}
         {view === 'phrases' && <Phrases data={{ ...live, items: live.items.filter((i) => i.kanji) }} commit={commit} />}
         {view === 'settings' && <Settings data={data} commit={commit} onRestored={() => setRestores((n) => n + 1)} />}

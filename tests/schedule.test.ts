@@ -1,7 +1,7 @@
 process.env.TZ = 'America/Los_Angeles'; // has clock changes
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyRating, buildQueue, DAILY_CAP, migrateCards, NEW_PER_DAY, newSchedule } from '../src/schedule';
+import { applyRating, buildQueue, DAILY_CAP, migrateCards, minutesFor, NEW_PER_DAY, newSchedule } from '../src/schedule';
 import type { Attempt, Item, LegacyCard, Rating, Schedule } from '../src/types';
 
 const at = (s: string) => new Date(s); // no zone: local time
@@ -95,4 +95,12 @@ test('version 1 cards keep their ids and due dates; pairs share one phrase; new 
   assert.equal(schedules[0].last_review, at('2026-12-15T00:00').toISOString());
   assert.equal(schedules[1].last_review, null);
   assert.ok(daysOut(applyRating(schedules[0], 'good', at('2026-12-25T09:00')), '2026-12-25') > 10);
+});
+
+test('time left comes from the learner\'s own pace, counts second tries, and ignores breaks', () => {
+  const every = (seconds: number, n: number, o: Partial<Attempt> = {}) => Array.from({ length: n }, (_, i) => ({ ...attempt(`a${i}`, '2026-12-22T09:00', o), at: new Date(at('2026-12-22T09:00').getTime() + i * seconds * 1000).toISOString() }));
+  assert.equal(minutesFor(10, every(30, 5)), null);
+  assert.equal(minutesFor(10, every(30, 20)), 5);
+  assert.equal(minutesFor(10, every(600, 20)), null); // only breaks
+  assert.equal(minutesFor(10, every(30, 20).map((a, i) => ({ ...a, scheduled: i % 2 === 0 }))), 10);
 });
