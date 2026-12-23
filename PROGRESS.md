@@ -47,7 +47,8 @@ One run each. The expected grades were written by a model and have not been chec
 - Verb and adjective forms, and similar: 8 of 18 survived. All four wrong て or たら forms were fixed.
 - The learner redid a few until the mistake showed, so the true figure is lower.
 - `gemini-3.5-flash-lite`, writing by ear, on the same recordings: 18 mistakes kept, 7 corrected, 5 unclear, so 23 of 30 at best. That misses the bar of 27. It also garbled at least 3 correct sentences (はいいてください, ておらってください, さんにんにます). Not used.
-- `gemini-helium`: running on the free tier, slowly and with repeated stops. No result yet.
+- `gemini-helium`: 8 of 60 clips done. The free tier allows 5 requests a minute and 20 a day (AI Studio, 2026-12-22), so it cannot serve a day of 25 cards without billing.
+- The first two miss different things. Only 4 mistakes were lost by both (静かの, 降るたら, 新しいの, 日本語を), so at least one of them showed 21 to 26 of 30, depending on Flash-Lite's 5 unclear ones. Free limits per day: `gemini-transcribe-1` 300, Flash-Lite 500.
 - Whichever transcriber wins needs a fresh set of sentences to confirm it, since this set chose it.
 
 ## Not verified yet
@@ -67,7 +68,7 @@ One run each. The expected grades were written by a model and have not been chec
 - `npm audit` lists 9 advisories in development tools (the Capacitor and Xcode chain). None ship in the app.
 
 ## Next
-- Finish the Helium run on the saved recordings (Settings, Speech test) and note the result here. If it misses the bar too, compare a service outside Gemini (ask first).
+- Decide: run both free transcribers in Practice and ask "which did you say?" when they differ (recommended), or pay to finish the Helium test. A service outside Gemini is the fallback (ask first).
 - Then choose one for Practice, and confirm it on new sentences.
 - Run `npm run eval:grader` with a real key.
 - Then milestone 3.
