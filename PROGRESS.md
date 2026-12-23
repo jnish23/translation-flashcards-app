@@ -5,9 +5,9 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 ## Milestones
 1. **Typed practice you can trust**: built on branch `milestone-1-typed-practice`. The Vercel preview works: sign-in and a practice session were done there on 2026-12-22. Not in production yet.
 2. **Speaking**: built on the same branch. Recording, transcription and grading work on the learner's Android phone (2026-12-22). The first transcriber failed the 90% bar; `gemini-helium` passed and replaced it (below). A second set of sentences confirmed it, with a caveat noted below.
-3. **"I couldn't say it"**: built 2026-12-22, not pushed. In Translate, "Save for later" keeps a note offline; "Find the Japanese" looks it up, and saving an option turns the note into a card. Phrases can send 15 unverified sentences at a time to someone, and the Japanese can be corrected there. The home-screen icon has a long-press shortcut. Not yet tried on a phone.
-4. **Grammar and register drills**: built 2026-12-22, not pushed. Study lists 14 grammar forms and 4 "same message, different listener" sets, 68 sentences in all. Adding one puts its sentences into daily practice. A grammar drill has to be answered with its form: another natural answer is praised, then asked for again.
-5. **Role-play**: built 2026-12-22, not pushed. Six scenes in Study (three with a toddler, two with another parent, one with a friend). Nothing is corrected until the end, then each line is reviewed and can be saved as a card. Conversations are not saved.
+3. **"I couldn't say it"**: built 2026-12-22, on the preview. In Translate, "Save for later" keeps a note offline; "Find the Japanese" looks it up, and saving an option turns the note into a card. Phrases can send 15 unverified sentences at a time to someone, and the Japanese can be corrected there. The home-screen icon has a long-press shortcut. Not yet tried on a phone.
+4. **Grammar and register drills**: built 2026-12-22, on the preview. Study lists 14 grammar forms and 4 "same message, different listener" sets, 68 sentences in all. Adding one puts its sentences into daily practice. A grammar drill has to be answered with its form: another natural answer is praised, then asked for again.
+5. **Role-play**: built 2026-12-22, on the preview. Six scenes in Study (three with a toddler, two with another parent, one with a friend). Nothing is corrected until the end, then each line is reviewed and can be saved as a card. Conversations are not saved.
 6. **Kanji and vocabulary**: planned below. Waiting for permission to download the data.
 
 ## Decisions
@@ -99,12 +99,11 @@ Notes on `gemini-transcribe-1`: 18 of 30 deliberate mistakes survived (60%). Non
 
 ## Waiting for the learner
 To approve:
-- Pushing the branch to the preview. Milestones 3 to 5 are only on this computer.
 - `npm run eval:grader` and `npm run eval:roleplay`: 98 and 6 calls to Claude, paid from the API credit.
 - Downloading the milestone 6 data (below).
 - Production, after the checks under "Before the first deployment".
 
-To try on the phone, once pushed:
+To try on the phone, on the preview:
 1. Practice by voice: how long transcription takes, and any errors.
 2. Translate, "Save for later", then "Find the Japanese". Long-press the home-screen icon for the shortcut (it may need reinstalling).
 3. Phrases: send some sentences to someone to check, and correct one by hand.
