@@ -99,14 +99,14 @@ function SpeechResult({ results, keep, redo, restart }: { results: Results; keep
       {unclear.length === 0 && (
         <p>{s.kept >= 0.9 * mistakes && s.fair >= 0.9 * (s.fair + s.falseError) ? 'That is good enough to grade from speech, as long as you check the transcript.' : 'That is not reliable enough to trust. Check particles and endings in every transcript.'}</p>
       )}
-      {unclear.length > 0 && <p>{unclear.length} need your eye. What does the transcript show?</p>}
+      {unclear.length > 0 && <p>{unclear.length} need your eye. Any wrong form in that spot counts as your mistake still showing.</p>}
       {unclear.map((c) => (
         <div key={c.id} className="reference">
           <p>You read: <span lang="ja">{c.text}</span></p>
           <p>It wrote: <span lang="ja">{results[c.id].transcript || '(nothing)'}</span></p>
           <div className="phrase__actions">
-            <button className="export-btn" onClick={() => judge(c.id, 'right')}>Correct Japanese</button>
-            <button className="export-btn" onClick={() => judge(c.id, 'wrong')}>The mistake</button>
+            <button className="export-btn" onClick={() => judge(c.id, 'wrong')}>{c.mistake ? 'My mistake still shows' : 'It added a mistake'}</button>
+            <button className="export-btn" onClick={() => judge(c.id, 'right')}>{c.mistake ? 'It hid my mistake' : 'It got it right'}</button>
             <button className="export-btn" onClick={() => redo(c.id)}>Neither, record again</button>
           </div>
         </div>

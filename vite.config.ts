@@ -48,6 +48,8 @@ export default defineConfig(({ mode }) => ({
         scope: '/',
         display: 'standalone',
         orientation: 'portrait',
+        // Long-press the home-screen icon.
+        shortcuts: [{ name: "I couldn't say it", short_name: 'Note', url: '/?note', icons: [{ src: 'pwa-192.png', sizes: '192x192' }] }],
         background_color: '#191c27',
         theme_color: '#191c27',
         icons: [

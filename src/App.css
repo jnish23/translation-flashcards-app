@@ -821,3 +821,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, .import-label:focus-
 .reference .export-btn { display:inline-flex; align-items:center; gap:8px; margin:8px 0; }
 @media (prefers-color-scheme:dark) { .record-btn { color:#16171d; } .record-btn--on { color:#fff; } .record-error { color:#ff9b9b; } }
 .speech-test { display:flex; flex-direction:column; gap:12px; line-height:1.6; overflow-wrap:anywhere; }
+
+.notes { margin-top:28px; }
+.notes h2 { font-size:1.1rem; margin-bottom:12px; }
+.note { border:1px solid var(--border); border-radius:12px; padding:14px; background:var(--bg); }
+.edit-form { display:flex; flex-direction:column; gap:10px; margin:10px 0; }
+.edit-form .export-btn { align-self:flex-start; }

@@ -22,6 +22,8 @@ The brief is `japanese-app-prompt.md`. Progress, decisions and next steps are in
 Working copy is on the device in IndexedDB (`src/db.ts`), so practice opens offline.
 - `Item`: something to say. English prompt, situation, audience, Japanese, and provenance
   (`source`, `source_model`, `verified_by`, `verified_at`). Set `updated_at` on every edit.
+  Empty `kanji` means a note of something I couldn't say: no schedule, and not shown as a phrase, until
+  some Japanese is approved. Editing the Japanese by hand sets `source` to `me` and clears the check.
   Deleting sets `deleted`; the record stays, so a restore cannot bring it back.
 - `Schedule`: FSRS state for one direction of one item, with a count of `reviews`.
 - `Attempt`: append-only review log, including the grader's suggestion and any dispute.

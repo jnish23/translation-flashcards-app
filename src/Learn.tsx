@@ -8,28 +8,42 @@ import { JapaneseFeedback, OptionCard } from './LearningResults';
 import { newSchedule } from './schedule';
 import type { Audience, InputMode, Item, LearningResult, TranslationOption } from './types';
 
-export function Learn({ data, commit }: { data: Collection; commit: (records: Partial<Collection>) => Promise<boolean> }) {
+export function Learn({ data, notes, commit }: { data: Collection; notes: Item[]; commit: (records: Partial<Collection>) => Promise<boolean> }) {
   const [phrase, setPhrase] = useState('');
   const [context, setContext] = useState('');
   const [audience, setAudience] = useState<Audience>('child');
   const [mode, setMode] = useState<InputMode>('auto');
   // What the results on screen came from. The inputs are cleared or changed for the next phrase.
-  const [shown, setShown] = useState<{ result: LearningResult; model: string; phrase: string; context: string; audience: Audience } | null>(null);
+  const [shown, setShown] = useState<{ result: LearningResult; model: string; phrase: string; context: string; audience: Audience; note?: Item } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const composing = useRef(false);
   const task = resolveTask(mode, phrase);
 
-  async function submit() {
-    if (loading || composing.current || !phrase.trim()) return;
+  /** Something I couldn't say: kept without Japanese, with no connection needed, until I look it up. */
+  async function keepNote() {
+    const now = new Date().toISOString();
+    const note: Item = {
+      id: crypto.randomUUID(), prompt: phrase.trim(), context: context.trim(), audience, kanji: '', reading: '', romaji: '', register: '', nuance: '',
+      source: 'me', source_model: null, verified_by: null, verified_at: null, created_at: now, updated_at: now, deleted: false,
+    };
+    if (await commit({ items: [note] })) { setPhrase(''); setContext(''); }
+  }
+
+  async function submit(note?: Item) {
+    const text = note?.prompt ?? phrase;
+    if (loading || composing.current || !text.trim()) return;
     setLoading(true);
     setError('');
     setShown(null);
-    const request = { phrase: phrase.trim(), context: context.trim(), audience };
+    const request = note
+      ? { phrase: note.prompt, context: note.context, audience: note.audience ?? audience, note }
+      : { phrase: phrase.trim(), context: context.trim(), audience };
     try {
-      const { result, model } = await learn({ task, phrase: request.phrase, context: `I am ${AUDIENCE_NOTE[audience]}. ${request.context}`.trim() });
+      // A note that mixes in English is something to say, not an attempt to check.
+      const { result, model } = await learn({ task: note ? (/[a-z]/i.test(note.prompt) ? 'translate' : 'check') : task, phrase: request.phrase, context: `I am ${AUDIENCE_NOTE[request.audience]}. ${request.context}`.trim() });
       setShown({ result, model, ...request });
-      setPhrase('');
+      if (!note) setPhrase('');
     } catch (err) {
       setError((err as Error).message);
     }
@@ -42,8 +56,10 @@ export function Learn({ data, commit }: { data: Collection; commit: (records: Pa
     if (data.items.some((i) => i.kanji === option.kanji && i.prompt === prompt && i.audience === shown.audience)) return 'Already saved';
     const now = new Date().toISOString();
     const { kanji, reading, romaji, register, nuance } = option;
+    // The first option saved turns the note itself into the card.
+    const note = notes.find((n) => n.id === shown.note?.id);
     const item: Item = {
-      id: crypto.randomUUID(), prompt, context: shown.context, audience: shown.audience, kanji, reading, romaji, register, nuance,
+      id: note?.id ?? crypto.randomUUID(), prompt, context: shown.context, audience: shown.audience, kanji, reading, romaji, register, nuance,
       source: 'ai', source_model: shown.model, verified_by: null, verified_at: null, created_at: now, updated_at: now, deleted: false,
     };
     const schedules = [newSchedule(item.id, 'production', now)];
@@ -96,8 +112,27 @@ export function Learn({ data, commit }: { data: Collection; commit: (records: Pa
             {loading ? 'Working…' : task === 'check' ? 'Check Japanese' : task === 'translate' ? 'Translate' : 'Get help'}
             <ArrowUpRight size={18} aria-hidden="true" />
           </button>
+          <button className="export-btn" onClick={() => void keepNote()} disabled={loading || !phrase.trim()}>Save for later</button>
         </div>
       </section>
+
+      {notes.length > 0 && (
+        <section className="notes" aria-label="Things I couldn't say">
+          <h2>Things I couldn't say</h2>
+          <ul className="phrase-list">
+            {notes.map((n) => (
+              <li key={n.id} className="note">
+                <p>{n.prompt} {n.audience && <span className={`tag tag--${n.audience}`}>{AUDIENCE_LABEL[n.audience]}</span>}</p>
+                {n.context && <p className="review-card__context">{n.context}</p>}
+                <div className="phrase__actions">
+                  <button className="export-btn" disabled={loading} onClick={() => void submit(n)}>Find the Japanese</button>
+                  <button className="settings-remove-btn" onClick={() => { if (window.confirm(`Remove “${n.prompt}”?`)) void commit({ items: [{ ...n, deleted: true, updated_at: new Date().toISOString() }] }); }}>Remove</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {error && <div className="error-box" role="alert"><p>{error}</p></div>}
 

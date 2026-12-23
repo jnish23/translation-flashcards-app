@@ -216,7 +216,7 @@ test('switching tabs keeps the session; deleting the graded phrase does not rate
   await expect(page.getByText('5 left')).toBeVisible();
 
   await tab(page, 'Phrases');
-  await page.locator('.phrase').filter({ hasText: 'How old is your child?' }).locator('summary').click();
+  await page.locator('.phrase').filter({ hasText: 'How old is your child?' }).locator('summary').first().click();
   await page.getByRole('button', { name: 'Delete' }).click();
   await tab(page, 'Practice');
   await expect(page.getByText('Do you want some more?')).toBeVisible();
@@ -277,7 +277,7 @@ test('one damaged old card: the rest move, deletions stick, and late additions s
   await page.goto('/');
   await expect(page.getByRole('alert')).toContainText('could not be read');
   await tab(page, 'Phrases');
-  await page.locator('.phrase').filter({ hasText: 'Old phrase 1' }).locator('summary').click();
+  await page.locator('.phrase').filter({ hasText: 'Old phrase 1' }).locator('summary').first().click();
   await page.getByRole('button', { name: 'Delete' }).click();
   await expect(page.getByText('41 phrases')).toBeVisible();
   // A window still running the old version saves one more.
@@ -481,7 +481,7 @@ test('speech test: records, resumes after a reload, and reports what was correct
   await tab(page, 'Settings');
   await page.getByRole('button', { name: 'See the result' }).click();
   await expect(page.getByText('18 of 19 mistakes came through')).toBeVisible();
-  await page.getByRole('button', { name: 'Correct Japanese' }).click();
+  await page.getByRole('button', { name: 'It hid my mistake' }).click();
   await expect(page.getByText('18 of 20 mistakes came through')).toBeVisible();
   await expect(page.getByText('2 were quietly corrected.')).toBeVisible();
   await expect(page.getByText('good enough to grade from speech')).toBeVisible();
@@ -511,4 +511,49 @@ test('a mishearing noticed after grading can be fixed and graded again', async (
   await expect(page.getByText('4 left')).toBeVisible();
   expect(asked.map((a) => [a.answer, a.spoken])).toEqual([['あけるから', true], ['あついから', true]]);
   expect(await stored(page, 'attempts')).toMatchObject([{ heard: 'あけるから', answer: 'あついから', rating: 'good', disputed: false }]);
+});
+
+test("something I couldn't say: noted offline, looked up later, then corrected by family", async ({ page }) => {
+  const asked: Record<string, string>[] = [];
+  const option = (i: number) => ({ kanji: `砂場が閉まってる${i}`, reading: `すなばがしまってる${i}`, romaji: 'sunaba', register: 'casual', nuance: 'Plain.' });
+  await page.route('**/api/learn', (route) => { asked.push(route.request().postDataJSON()); return route.fulfill({ json: { model: 'claude-test', result: { task: 'translate', response: { options: [0, 1, 2].map(option) } } } }); });
+  await page.addInitScript(() => { Object.defineProperty(navigator, 'share', { value: (d: ShareData) => { (window as unknown as { shared: string }).shared = d.text!; return Promise.resolve(); } }); });
+  await page.goto('/?note');
+  await page.getByLabel('What do you want to say?').fill('The 砂場 is closed today');
+  await page.getByLabel(/Situation/).fill('at the park');
+  await page.getByRole('button', { name: 'Save for later' }).click();
+  const list = page.getByRole('region', { name: "Things I couldn't say" });
+  await expect(list).toBeVisible();
+  await page.reload();
+  await expect(list).toContainText('The 砂場 is closed today');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: 'screenshots/notes.png', fullPage: true });
+  await tab(page, 'Phrases');
+  await expect(page.getByText('40 phrases')).toBeVisible(); // a note is not a phrase yet
+  await tab(page, 'Practice');
+  await expect(page.getByText('5 left')).toBeVisible();
+  expect((await stored(page, 'schedules'))).toHaveLength(40);
+
+  await tab(page, 'Translate');
+  await page.getByRole('button', { name: 'Find the Japanese' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).first().click();
+  await expect(page.getByRole('button', { name: 'Saved!' })).toBeVisible();
+  await expect(list).toHaveCount(0);
+  expect(asked).toMatchObject([{ task: 'translate', phrase: 'The 砂場 is closed today' }]);
+  expect(asked[0].context).toContain('at the park');
+  await page.getByRole('button', { name: 'Save', exact: true }).first().click(); // a second option is a card of its own
+  await tab(page, 'Phrases');
+  await expect(page.getByText('42 phrases')).toBeVisible();
+  expect((await stored(page, 'schedules'))).toHaveLength(42);
+
+  await page.getByRole('button', { name: 'Ask someone to check 15' }).click();
+  expect(await page.evaluate(() => (window as unknown as { shared: string }).shared)).toContain('1. 砂場が閉まってる');
+  await page.getByLabel('Search phrases').fill('砂場が閉まってる0');
+  await page.getByRole('listitem').getByText('The 砂場 is closed today').click();
+  await page.getByText('Change the Japanese').click();
+  await page.getByRole('textbox', { name: 'Japanese', exact: true }).fill('砂場が閉まってる0ね');
+  await page.getByLabel('In kana').fill('すなばがしまってるね');
+  await page.getByRole('button', { name: 'Save the change' }).click();
+  await expect(page.getByText('Edited by you')).toBeVisible();
+  expect((await stored(page, 'items')).filter((i) => i.source === 'me')).toMatchObject([{ kanji: '砂場が閉まってる0ね', romaji: 'sunabagashimatterune', verified_by: null, source_model: null }]);
 });

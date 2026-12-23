@@ -39,13 +39,16 @@ export type Audience = 'child' | 'friend' | 'stranger';
 export type Direction = 'production' | 'recognition';
 export type Rating = 'again' | 'hard' | 'good';
 
-/** One thing to be able to say. Content and provenance only, no scheduling. */
+/**
+ * One thing to be able to say. Content and provenance only, no scheduling.
+ * Empty `kanji` means a note of something I couldn't say: it has no schedule until I approve some Japanese.
+ */
 export interface Item extends TranslationOption {
   id: string;
   prompt: string;
   context: string;
   audience: Audience | null; // null = saved before audiences existed
-  source: 'starter' | 'ai';
+  source: 'starter' | 'ai' | 'me'; // who wrote the Japanese as it stands
   source_model: string | null;
   verified_by: string | null; // null = no person has checked the Japanese
   verified_at: string | null;

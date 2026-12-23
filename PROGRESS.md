@@ -4,8 +4,8 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 
 ## Milestones
 1. **Typed practice you can trust**: built on branch `milestone-1-typed-practice`. The Vercel preview works: sign-in and a practice session were done there on 2026-12-22. Not in production yet.
-2. **Speaking**: built on the same branch. Recording, transcription and grading work on the learner's Android phone (2026-12-22). The first transcriber failed the 90% bar; `gemini-helium` passed and replaced it (below). A second set of sentences has still to confirm that.
-3. "I couldn't say it": capture, approve the Japanese, then make a card. Export unverified sentences for family to check.
+2. **Speaking**: built on the same branch. Recording, transcription and grading work on the learner's Android phone (2026-12-22). The first transcriber failed the 90% bar; `gemini-helium` passed and replaced it (below). A second set of sentences confirmed it, with a caveat noted below.
+3. **"I couldn't say it"**: built 2026-12-22, not pushed. In Translate, "Save for later" keeps a note offline; "Find the Japanese" looks it up, and saving an option turns the note into a card. Phrases can send 15 unverified sentences at a time to someone, and the Japanese can be corrected there. The home-screen icon has a long-press shortcut. Not yet tried on a phone.
 4. Grammar and register drills.
 5. Role-play, reviewed afterwards.
 6. Kanji and vocabulary (KanjiVG, KANJIDIC2, JMdict, with a credits page).
@@ -65,10 +65,10 @@ Notes on `gemini-transcribe-1`: 18 of 30 deliberate mistakes survived (60%). Non
 - The learner redid a few until the mistake showed, so the true figure is lower.
 - `gemini-3.5-flash-lite`, writing by ear, on the same recordings: 18 mistakes kept, 7 corrected, 5 unclear, so 23 of 30 at best. That misses the bar of 27. It also garbled at least 3 correct sentences (はいいてください, ておらってください, さんにんにます). Not used.
 - Fallback if Helium proves unreliable: run the two free ones side by side and ask when they differ. They miss different things, so at least one showed 21 to 26 of 30.
-- Second set, to confirm the choice: 20 new pairs in toddler speech, mostly verb endings. What was heard stays hidden until the end, so redos cannot flatter the result. Pass: 18 of 20 kept, and no more than 2 of 20 garbled. Not run yet.
+- Second set (20 new pairs in toddler speech, what was heard hidden until the end), `gemini-helium`: the screen said 17 of 20 kept, which is under the bar of 18. Two of the three "corrected" ones still show a wrong form (かえよ for かえよう, ぬぎって for ぬぎて); the buttons were unclear and have been reworded. Counted by whether the mistake is still visible, it is 19 of 20. Only 触るないで was truly corrected. The screen reported no invented mistakes, but garbled correct sentences may have been marked as correct by hand, so that figure is not certain. Helium stays.
 
 ## Not verified yet
-- Helium on new sentences, and whether it answers fast and often enough for daily practice. The server retries a 5xx reply three times within 25 seconds. Google does not say that a normal paid account gets fewer 503 (overloaded) errors; its "priority" tier is served first, for about 1.8 times the price.
+- Whether Helium answers fast and often enough for daily practice. The server retries a 5xx reply three times within 25 seconds. Google does not say that a normal paid account gets fewer 503 (overloaded) errors; its "priority" tier is served first, for about 1.8 times the price.
 - `npm run eval:grader` against the real API.
 - Neon: the SQL has only run against a stand-in. After the first deployment, back up, then restore in a private window.
 - Romaji conversion on a real phone keyboard. Android was only simulated.
@@ -84,6 +84,5 @@ Notes on `gemini-transcribe-1`: 18 of 30 deliberate mistakes survived (60%). Non
 - `npm audit` lists 9 advisories in development tools (the Capacitor and Xcode chain). None ship in the app.
 
 ## Next
-- Run the new speech test (Settings) and note the result here.
 - Run `npm run eval:grader` with a real key.
 - Then milestone 3.

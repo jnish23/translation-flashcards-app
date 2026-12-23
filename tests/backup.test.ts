@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ankiRows } from '../src/exportAnki';
+import { ankiRows, askText } from '../src/exportAnki';
 import { EMPTY, newerFrom, parseBackup, readLegacy, serializeBackup, type Collection } from '../src/backup';
 import { readBackup, saveBackup } from '../server/backup';
 import { backUpOnline, fetchBackup, markChanged, needsBackup, resendAttempts } from '../src/api';
@@ -15,6 +15,11 @@ const full: Collection = {
 };
 
 test('a backup restores every phrase, schedule and attempt', () => assert.deepEqual(parseBackup(serializeBackup(full)), full));
+
+test('the message for family numbers each phrase and says who it is for', () => {
+  const text = askText([{ ...full.items[0], kanji: 'お水飲む？', audience: 'child', prompt: 'Do you want water?', context: '' }]);
+  assert.match(text, /\n\n1\. お水飲む？\n\(子どもに \/ Do you want water\?\)$/);
+});
 
 test('attempts saved before speaking existed are still accepted', () => {
   const old = JSON.parse(serializeBackup(full));

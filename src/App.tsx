@@ -20,7 +20,7 @@ const VIEWS = [
 type View = typeof VIEWS[number][0];
 
 export default function App({ opened }: { opened: Awaited<ReturnType<typeof openCollection>> }) {
-  const [view, setView] = useState<View>('practice');
+  const [view, setView] = useState<View>(() => (new URLSearchParams(location.search).has('note') ? 'translate' : 'practice')); // ?note is the home-screen shortcut
   const [data, setData] = useState(opened.data);
   const [unreadable, setUnreadable] = useState(opened.unreadable);
   const [error, setError] = useState('');
@@ -63,7 +63,9 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
 
   // Deleted phrases stay in storage as markers. Only Settings, which backs them up, sees them.
   const live = useMemo(() => ({ ...data, items: data.items.filter((i) => !i.deleted) }), [data]);
-  const waiting = buildQueue(live.items, live.schedules, live.attempts).length;
+  const notes = live.items.filter((i) => !i.kanji);
+  const badge: Partial<Record<View, number>> = { translate: notes.length };
+  badge.practice = buildQueue(live.items, live.schedules, live.attempts).length;
 
   return (
     <div className="app">
@@ -75,7 +77,7 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
       <nav className="app__nav" aria-label="Main navigation">
         {VIEWS.map(([id, label, , Icon]) => (
           <button key={id} className={`nav-tab${view === id ? ' nav-tab--active' : ''}`} aria-current={view === id ? 'page' : undefined} onClick={() => setView(id)}>
-            <span className="nav-icon"><Icon size={21} strokeWidth={1.7} />{id === 'practice' && waiting > 0 && <span className="nav-tab__badge">{waiting}</span>}</span>
+            <span className="nav-icon"><Icon size={21} strokeWidth={1.7} />{!!badge[id] && <span className="nav-tab__badge">{badge[id]}</span>}</span>
             <span>{label}</span>
           </button>
         ))}
@@ -90,8 +92,8 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
         )}
         {/* Stays mounted, so looking something up does not lose an answer or a second try. */}
         <div hidden={view !== 'practice'}><Practice key={restores} data={live} commit={commit} onFinished={backUp} /></div>
-        {view === 'translate' && <Learn data={live} commit={commit} />}
-        {view === 'phrases' && <Phrases data={live} commit={commit} />}
+        {view === 'translate' && <Learn data={live} notes={notes} commit={commit} />}
+        {view === 'phrases' && <Phrases data={{ ...live, items: live.items.filter((i) => i.kanji) }} commit={commit} />}
         {view === 'settings' && <Settings data={data} commit={commit} onRestored={() => setRestores((n) => n + 1)} />}
       </main>
     </div>

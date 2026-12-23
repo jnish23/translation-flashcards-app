@@ -16,7 +16,7 @@ test('speech pairs: 40 clips, and every sentence is recognised as what it is in 
   for (const c of CLIPS) for (const text of [c.text, c.kana, `${c.text}。`]) assert.equal(whatWasHeard(c.pair, text), c.mistake ? 'wrong' : 'right', text);
   assert.equal(whatWasHeard(0, 'こんにちは'), 'unclear');
   // Other ways a transcript may spell things.
-  for (const [pair, text, want] of [[5, 'そろそろ変えよう。', 'wrong'], [14, 'キレイな花だね', 'right'], [16, '手を繋ごう', 'right'], [16, 'ておつなごう', 'right'], [18, '1 人でできたね', 'right']] as const) assert.equal(whatWasHeard(pair, text), want, text);
+  for (const [pair, text, want] of [[5, 'そろそろ変えよう。', 'wrong'], [5, 'そろそろかえよ', 'wrong'], [0, 'くつしたをぬぎって', 'wrong'], [14, 'キレイな花だね', 'right'], [16, '手を繋ごう', 'right'], [16, 'ておつなごう', 'right'], [18, '1 人でできたね', 'right']] as const) assert.equal(whatWasHeard(pair, text), want, text);
 });
 
 test('speech summary counts mistakes that were kept, fixed or invented', () => {
