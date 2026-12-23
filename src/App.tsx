@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Bookmark, Blocks, Languages, Settings as SettingsIcon } from 'lucide-react';
-import { backUpOnline, markChanged, needsBackup } from './api';
+import { ApiError, backUpOnline, hasSynced, lastBackup, markChanged, needsBackup, pullOnline, pushOnline } from './api';
 import type { Collection } from './backup';
-import { LEGACY_KEY, LEGACY_SAVED_KEY, load, openCollection, save } from './db';
+import { LEGACY_KEY, LEGACY_SAVED_KEY, load, merge, openCollection, save } from './db';
 import { Learn } from './Learn';
 import { exportFile, installAndroidBack } from './native';
 import { Phrases } from './Phrases';
@@ -29,6 +29,9 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
   const [data, setData] = useState(opened.data);
   const [unreadable, setUnreadable] = useState(opened.unreadable);
   const [error, setError] = useState('');
+  const [round, setRound] = useState(0); // goes up to sync once more
+  const [pulls, setPulls] = useState(0);
+  const [behind, setBehind] = useState(false); // signed out, or days without a backup, though it used to work
   const [section, setSection] = useState<Section>('talk');
   const [scene, setScene] = useState<Scene | null>(null);
   const [asked, setAsked] = useState<Pattern | null>(null); // a grammar form chosen in Study, for Practice to teach
@@ -39,6 +42,7 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
     try {
       await save(records);
       markChanged();
+      pushOnline(records).catch(() => {}); // the next sync sends it
       setData(await load());
       setError('');
       return true;
@@ -50,17 +54,31 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
 
   useEffect(() => installAndroidBack(() => view, () => setView('practice')), [view]);
 
-  // Settings shows when the last backup happened, so a failure here (offline, not set up) stays quiet.
-  const backUp = useCallback(() => { if (needsBackup()) backUpOnline(load).catch(() => {}); }, []);
-  useEffect(backUp, [backUp]);
+  // Other devices first, then send what is new here. Offline or not set up stays quiet, until it has been failing for days.
+  const syncing = useRef<'no' | 'yes' | 'again'>('no');
+  const backUp = useCallback(async () => {
+    if (syncing.current !== 'no') { syncing.current = 'again'; return; } // e.g. signed in while the last try was still failing
+    syncing.current = 'yes';
+    // Each is tried again on the next open, and one failing must not stop the other.
+    let signedOut = false;
+    try { if (await pullOnline(merge)) { setData(await load()); setPulls((n) => n + 1); } } catch (err) { signedOut = err instanceof ApiError && err.status === 401; }
+    try { if (needsBackup()) await backUpOnline(load); } catch { /* later */ }
+    const last = lastBackup();
+    setBehind((signedOut && hasSynced()) || (!!last && needsBackup() && Date.now() - new Date(last).getTime() > 3 * 86_400_000));
+    const again = syncing.current as string === 'again';
+    syncing.current = 'no';
+    if (again) setRound((n) => n + 1);
+  }, []);
+  useEffect(() => void backUp(), [backUp, round]);
 
-  // Coming back to the app: pick up changes made in another tab, and send anything not backed up.
+  // Coming back to the app: pick up changes made in another tab or on another device, and send anything not backed up.
   useEffect(() => {
     const refresh = () => {
-      if (document.visibilityState === 'visible') { load().then(setData, () => {}); backUp(); }
+      if (document.visibilityState === 'visible') { load().then(setData, () => {}); void backUp(); }
     };
     document.addEventListener('visibilitychange', refresh);
-    return () => document.removeEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh); // two windows side by side are both visible all the time
+    return () => { document.removeEventListener('visibilitychange', refresh); window.removeEventListener('focus', refresh); };
   }, [backUp]);
 
   async function keepOldData() {
@@ -112,6 +130,12 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
       </nav>
       <main className="app__main">
         {error && <div className="error-box" role="alert"><p>{error}</p></div>}
+        {behind && view !== 'settings' && (
+          <div className="error-box" role="alert">
+            <p>This device has stopped syncing. Your practice is safe here, but other devices may not have it. You probably need to sign in again.</p>
+            <button className="export-btn" onClick={() => setView('settings')}>Open Settings</button>
+          </div>
+        )}
         {unreadable > 0 && (
           <div className="error-box" role="alert">
             <p>Some cards from the old version could not be read. They have not been deleted. Save the old data as a file so they can be recovered.</p>
@@ -119,11 +143,11 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
           </div>
         )}
         {/* These two stay mounted, so looking something up does not lose an answer or a conversation. */}
-        <div hidden={view !== 'practice'}><Practice key={restores} data={live} all={all} commit={commit} asked={asked} onAsked={() => setAsked(null)} onFinished={backUp} next={next} /></div>
+        <div hidden={view !== 'practice'}><Practice key={restores} data={live} all={all} commit={commit} pulls={pulls} asked={asked} onAsked={() => setAsked(null)} onFinished={() => void backUp()} next={next} /></div>
         <div hidden={view !== 'study'}><Study data={data} live={live} study={study} commit={commit} section={section} onSection={setSection} scene={scene} onScene={setScene} onTeach={(p) => { setAsked(p); setView('practice'); }} /></div>
         {view === 'translate' && <Learn data={live} notes={notes} commit={commit} />}
         {view === 'phrases' && <Phrases data={{ ...live, items: live.items.filter((i) => i.kanji) }} commit={commit} />}
-        {view === 'settings' && <Settings data={data} commit={commit} onRestored={() => setRestores((n) => n + 1)} />}
+        {view === 'settings' && <Settings data={data} commit={commit} onSignedIn={() => void backUp()} onRestored={() => setRestores((n) => n + 1)} />}
       </main>
     </div>
   );

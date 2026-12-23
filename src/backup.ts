@@ -61,6 +61,18 @@ export function parseCollection(data: Record<string, unknown>): Collection {
   };
 }
 
+/** For records arriving by themselves: one this version cannot read must not stop the others. */
+export function readableOnly(data: Record<string, unknown[]>): { records: Collection; skipped: number } {
+  let skipped = 0;
+  const each = <T>(value: unknown[], shape: Record<string, Check>) => value.flatMap((v) => {
+    const record = pick<T>(v, shape);
+    if (!record) skipped++;
+    return record ? [record] : [];
+  });
+  const records = { items: each<Item>(data.items, ITEM), schedules: each<Schedule>(data.schedules, SCHEDULE), attempts: each<Attempt>(data.attempts, ATTEMPT) };
+  return { records, skipped };
+}
+
 const iso = (date: string | null) => new Date(date ?? 0).toISOString();
 
 /** Compared as plain text, here and in the database: the greater one is the one to keep. */

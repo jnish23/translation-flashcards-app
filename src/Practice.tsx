@@ -23,10 +23,11 @@ function goodToday({ items, attempts }: Collection, now = new Date()): Item | un
 const suggested = (): { day: string; id: string } | null => { try { return JSON.parse(localStorage.getItem(SAY_KEY) ?? 'null'); } catch { return null; } };
 
 /** `all` is the phrases with the deleted ones, so that a grammar form the learner deleted is not taught again. */
-export function Practice({ data, all, commit, asked, onAsked, onFinished, next }: {
+export function Practice({ data, all, commit, pulls, asked, onAsked, onFinished, next }: {
   data: Collection;
   all: Collection;
   commit: (records: Partial<Collection>) => Promise<boolean>;
+  pulls: number; // goes up when another device's work has arrived
   asked: Pattern | null; // a form chosen in Study
   onAsked: () => void; // it has been dealt with
   onFinished: () => void;
@@ -45,6 +46,7 @@ export function Practice({ data, all, commit, asked, onAsked, onFinished, next }
   const [queue, setQueue] = useState(() => start());
   const [opener, setOpener] = useState(opening); // decided once, so nothing interrupts a session
   const [stale, setStale] = useState(false); // a lesson has just added cards
+  const [pulled, setPulled] = useState(pulls);
   const [touched, setTouched] = useState(false); // from then on nothing changes under the learner's hands
   const [practised, setPractised] = useState(false);
   const [repairs, setRepairs] = useState(0);
@@ -70,6 +72,10 @@ export function Practice({ data, all, commit, asked, onAsked, onFinished, next }
     setPractised(false);
     setTouched(!!opener && touched);
     setRepairs(0);
+  }
+  if (pulled !== pulls) {
+    setPulled(pulls);
+    if (!touched) setStale(true);
   }
   if (stale) {
     setStale(false);

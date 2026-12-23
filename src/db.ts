@@ -1,5 +1,5 @@
 import type { Attempt, Item, Schedule } from './types.js';
-import { type Collection, newerFrom, readLegacy } from './backup.js';
+import { type Collection, newerFrom, readLegacy, VERSION } from './backup.js';
 import { migrateCards, newSchedule } from './schedule.js';
 import { starterItems } from './starter.js';
 
@@ -8,15 +8,20 @@ const STORES = ['items', 'schedules', 'attempts'] as const;
 export const LEGACY_KEY = 'flashcards';
 export const LEGACY_SAVED_KEY = 'oldDataSaved';
 const SEEDED_KEY = 'starterSeeded';
+export const PULLED_KEY = 'pulledUpTo'; // how far this device has read the online copy
 
 let connection: Promise<IDBDatabase> | null = null;
 
 function connect(): Promise<IDBDatabase> {
   connection ??= new Promise<IDBDatabase>((resolve, reject) => {
     const request = indexedDB.open('japanese', 1);
-    request.onupgradeneeded = () => STORES.forEach((name) => request.result.createObjectStore(name, { keyPath: 'id' }));
+    request.onupgradeneeded = () => {
+      STORES.forEach((name) => request.result.createObjectStore(name, { keyPath: 'id' }));
+      localStorage.removeItem(PULLED_KEY); // a browser short of space may drop the database alone: fetch everything again
+    };
     request.onsuccess = () => {
       request.result.onclose = () => { connection = null; };
+      request.result.onversionchange = () => { request.result.close(); connection = null; }; // an old window must not block an update
       resolve(request.result);
     };
     request.onerror = () => { connection = null; reject(request.error); };
@@ -35,8 +40,7 @@ async function transaction(mode: IDBTransactionMode): Promise<IDBTransaction> {
   }
 }
 
-export async function load(): Promise<Collection> {
-  const tx = await transaction('readonly');
+async function readAll(tx: IDBTransaction): Promise<Collection> {
   const all = <T>(name: typeof STORES[number]) => new Promise<T[]>((resolve, reject) => {
     const request = tx.objectStore(name).getAll();
     request.onsuccess = () => resolve(request.result);
@@ -46,15 +50,32 @@ export async function load(): Promise<Collection> {
   return { items, schedules, attempts };
 }
 
-/** One transaction: everything is saved or nothing is. Rejects when the device refuses the write. */
-export async function save(records: Partial<Collection>): Promise<void> {
-  const tx = await transaction('readwrite');
+export const load = async (): Promise<Collection> => readAll(await transaction('readonly'));
+
+function write(tx: IDBTransaction, records: Partial<Collection>): Promise<void> {
   const finished = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onerror = tx.onabort = () => reject(tx.error ?? new Error('The device could not save this.'));
   });
   for (const name of STORES) for (const record of records[name] ?? []) tx.objectStore(name).put(record);
   return finished;
+}
+
+/** One transaction: everything is saved or nothing is. Rejects when the device refuses the write. */
+export async function save(records: Partial<Collection>): Promise<void> {
+  const tx = await transaction('readwrite');
+  if (!records.schedules?.length) return write(tx, records);
+  // A window that has not caught up may answer from an old schedule. Its answer is kept, the longer history stays.
+  const stored = new Map((await readAll(tx)).schedules.map((s) => [s.id, s]));
+  return write(tx, { ...records, schedules: records.schedules.filter((s) => !stored.has(s.id) || VERSION.schedules(s) >= VERSION.schedules(stored.get(s.id)!)) });
+}
+
+/** Adds what another device saved. Compared and written in one transaction, so an answer given meanwhile is never overwritten by an older one. */
+export async function merge(incoming: Collection): Promise<boolean> {
+  const tx = await transaction('readwrite');
+  const newer = newerFrom(await readAll(tx), incoming);
+  await write(tx, newer);
+  return newer.items.length + newer.schedules.length + newer.attempts.length > 0;
 }
 
 /** Opens the collection, moving the version 1 deck across and adding the starter set the first time. */

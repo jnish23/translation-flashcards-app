@@ -8,10 +8,11 @@ import { SpeechTest } from './SpeechTest';
 interface Props {
   data: Collection;
   commit: (records: Partial<Collection>) => Promise<boolean>;
+  onSignedIn: () => void;
   onRestored: () => void;
 }
 
-function Passcode() {
+function Passcode({ onSignedIn }: Pick<Props, 'onSignedIn'>) {
   const [passcode, setPasscode] = useState('');
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [message, setMessage] = useState('');
@@ -30,6 +31,7 @@ function Passcode() {
       await login(passcode.trim());
       setSignedIn(true);
       setPasscode('');
+      onSignedIn();
     } catch (error) {
       setMessage((error as Error).message);
     }
@@ -74,8 +76,8 @@ function Backups({ data, commit, onRestored }: Props) {
 
   return (
     <section className="backup-panel">
-      <h2>Backups</h2>
-      <p>{last ? `Last online backup: ${new Date(last).toLocaleString()}.` : 'No online backup yet.'} It runs by itself after a session and when you open the app.</p>
+      <h2>Sync and backups</h2>
+      <p>{last ? `Last online backup: ${new Date(last).toLocaleString()}.` : 'No online backup yet.'} Devices signed in with the same passcode share their cards and progress by themselves, each time you open the app.</p>
       <div className="phrase__actions">
         <button className="export-btn" disabled={busy} onClick={run(async () => { setLast(await backUpOnline(load)); return 'Backed up online.'; })}>Back up now</button>
         <button className="export-btn" disabled={busy} onClick={run(async () => add(await fetchBackup()))}>Restore from online</button>
@@ -98,5 +100,5 @@ function Backups({ data, commit, onRestored }: Props) {
 }
 
 export function Settings(props: Props) {
-  return <div className="settings-view"><Passcode /><SpeechTest /><Backups {...props} /></div>;
+  return <div className="settings-view"><Passcode onSignedIn={props.onSignedIn} /><SpeechTest /><Backups {...props} /></div>;
 }

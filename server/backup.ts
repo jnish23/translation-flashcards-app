@@ -6,6 +6,9 @@ type Sql = (strings: TemplateStringsArray, ...values: unknown[]) => Promise<Reco
 
 const PAGE = 1000;
 
+/** Postgres refuses these in jsonb, and one would stop every later backup: a null character, or half an emoji. */
+const storable = (_: string, value: unknown) => (typeof value === 'string' ? value.replaceAll('\0', '').replace(/\p{Surrogate}/gu, '') : value);
+
 function database(): Sql {
   if (!process.env.DATABASE_URL) throw new HttpError(503, 'Online backup is not set up yet.');
   return neon(process.env.DATABASE_URL) as unknown as Sql;
@@ -25,15 +28,20 @@ export async function saveBackup(body: Record<string, unknown>, sql = database()
   ];
   await sql`create table if not exists records (key text collate "C" not null, version text collate "C" not null, record jsonb not null, saved_at timestamptz not null default now(), primary key (key, version))`;
   await sql`insert into records (key, version, record)
-    select r->>'key', r->>'version', r->'record' from jsonb_array_elements(${JSON.stringify(rows)}::jsonb) r
+    select r->>'key', r->>'version', r->'record' from jsonb_array_elements(${JSON.stringify(rows, storable)}::jsonb) r
     on conflict do nothing`;
   return { ok: true };
 }
 
-/** The newest version of each record, a page at a time. `next` is where the following page starts. */
-export async function readBackup(after = '', sql = database()): Promise<{ records: Record<string, unknown>[]; next: string | null }> {
-  const [exists] = await sql`select to_regclass('records') as name`;
-  if (!exists.name) return { records: [], next: null };
-  const records = await sql`select distinct on (key) key, record from records where key > ${after} order by key, version desc limit ${PAGE}`;
-  return { records, next: records.length === PAGE ? records[PAGE - 1].key as string : null };
+/**
+ * The newest version of each record, a page at a time. `next` is where the following page starts.
+ * With `since`, only what arrived after it, by the database's own clock, which `at` reports for the next time.
+ */
+export async function readBackup(after = '', since = '', sql = database()): Promise<{ records: Record<string, unknown>[]; next: string | null; at: string }> {
+  const from = Number.isFinite(Date.parse(since)) ? new Date(since).toISOString() : 'epoch';
+  const [table] = await sql`select to_regclass('records') as name, to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as at`;
+  const at = table.at as string;
+  if (!table.name) return { records: [], next: null, at };
+  const records = await sql`select distinct on (key) key, record from records where key > ${after} and saved_at > ${from}::timestamptz order by key, version desc limit ${PAGE}`;
+  return { records, next: records.length === PAGE ? records[PAGE - 1].key as string : null, at };
 }

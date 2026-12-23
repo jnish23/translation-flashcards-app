@@ -856,6 +856,43 @@ test('role-play: heard before it is read, and the second time starts from the co
   await expect(page.locator('.roleplay .reference')).toContainText('ふーふーするて → ふーふーして');
 });
 
+test('work done on another device arrives by itself, and never under the learner\'s hands', async ({ page }) => {
+  let records: { key: string; record: unknown }[] = [];
+  const since: (string | null)[] = [];
+  const sent: Record<string, unknown[]>[] = [];
+  await page.route('**/api/backup**', (route) => {
+    if (route.request().method() === 'POST') { sent.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true } }); }
+    since.push(new URL(route.request().url()).searchParams.get('since'));
+    return route.fulfill({ json: { records, next: null, at: '2026-12-23T08:00:00.000Z' } });
+  });
+  await page.goto('/');
+  await expect(page.locator('.review-card__prompt')).toHaveText("It's hot, so blow on it.");
+  await expect.poll(() => since.length).toBeGreaterThan(0);
+  const back = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  // The laptop has already done the first card, and the phone was only looked at.
+  const answered = (await stored(page, 'schedules')).find((s) => s.id === 'starter-c-hot')!;
+  const done = (id: string) => [{ key: `schedules/${id}`, record: { ...answered, id, item_id: id, stability: 5, difficulty: 5, reviews: 1, last_review: new Date().toISOString(), due_date: new Date(Date.now() + 5 * 864e5).toISOString() } }, { key: `attempts/a-${id}`, record: { id: `a-${id}`, schedule_id: id, item_id: id, at: new Date().toISOString(), answer: 'x', heard: null, grade: null, suggested: null, rating: 'good', disputed: false, scheduled: true, was_new: true } }];
+  records = done('starter-c-hot');
+  await back();
+  await expect(page.locator('.review-card__prompt')).toHaveText('How old is your child?');
+  await expect(page.locator('.review-counter')).toHaveText('4 left');
+  expect(since.at(-1)).toBe('2026-12-23T07:55:00.000Z');
+  // This time an answer is half typed.
+  await page.getByLabel('Your answer').click();
+  await page.getByLabel('Your answer').fill('おこさん');
+  records = done('starter-s-age');
+  await back();
+  await expect.poll(async () => (await stored(page, 'attempts')).length).toBe(2);
+  await expect(page.getByLabel('Your answer')).toHaveValue('おこさん');
+  // An answer given here goes up by itself, with nothing else.
+  sent.length = 0;
+  await page.evaluate(() => localStorage.setItem('lastOnlineBackup', new Date().toISOString()));
+  await page.getByRole('button', { name: /show me/ }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ items: [], attempts: [{ item_id: 'starter-s-age', scheduled: false }] });
+});
+
 test('a lesson can be put off at any step, and a failed try is not asked again as if it were new', async ({ page }) => {
   await page.route('**/api/grade', (route) => route.fulfill({ json: grade({ conveys_intent: false }) }));
   await withLessons(page);
@@ -972,4 +1009,72 @@ test('a voice list that arrives late does not take away words already shown', as
   await page.evaluate(() => sessionStorage.setItem('voice', '1'));
   await page.getByRole('textbox', { name: 'Your answer' }).fill('はい');
   await expect(page.getByText('やだ！いらない！').first()).toBeVisible();
+});
+
+test('a dropped database is fetched again, an old window cannot shorten a history, and signing in syncs', async ({ page }) => {
+  const online: { key: string; record: unknown }[] = [];
+  const since: string[] = [];
+  let status = 200;
+  let slow = Promise.resolve();
+  await page.route('**/api/backup**', async (route) => {
+    if (route.request().method() === 'POST') return route.fulfill({ json: { ok: true } });
+    if (status !== 200) { await slow; return route.fulfill({ status: 401, json: { error: 'Sign in first.' } }); }
+    const from = new URL(route.request().url()).searchParams.get('since')!;
+    since.push(from);
+    return route.fulfill({ json: { records: from ? [] : online, next: null, at: '2026-12-23T08:00:00.000Z' } });
+  });
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('pulledUpTo'))).not.toBeNull();
+
+  // The browser drops the database and keeps the rest.
+  const hot = (await stored(page, 'schedules')).find((s) => s.id === 'starter-c-hot')!;
+  online.push(...(await stored(page, 'items')).map((record) => ({ key: `items/${record.id}`, record })), ...(await stored(page, 'schedules')).map((record) => ({ key: `schedules/${record.id}`, record })));
+  // First with the app open: the pull under way must not mark everything as fetched.
+  await page.evaluate(() => new Promise((done) => { indexedDB.deleteDatabase('japanese').onsuccess = done; }));
+  for (let i = 0; i < 2; i++) {
+    const count = since.length;
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect.poll(() => since.length).toBeGreaterThan(count);
+  }
+  await expect.poll(async () => (await stored(page, 'items')).length).toBe(40);
+  // Then with the app closed.
+  await page.goto('/pwa-192.png'); // the same address, without the app
+  await page.evaluate(() => new Promise((done) => { indexedDB.deleteDatabase('japanese').onsuccess = done; }));
+  const seen = since.length;
+  await page.goto('/');
+  await expect(page.locator('.review-counter')).toHaveText('5 left');
+  expect(since[seen]).toBe('');
+
+  // Another window pulled eight reviews. This one has not noticed, and answers.
+  await page.evaluate((s) => new Promise<void>((resolve) => {
+    const open = indexedDB.open('japanese');
+    open.onsuccess = () => { const tx = open.result.transaction('schedules', 'readwrite'); tx.objectStore('schedules').put(s); tx.oncomplete = () => { open.result.close(); resolve(); }; };
+  }), { ...hot, stability: 120, difficulty: 5, reviews: 8, last_review: new Date(Date.now() - 864e5).toISOString() });
+  await page.getByRole('button', { name: /show me/ }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(async () => (await stored(page, 'attempts')).length).toBe(1);
+  expect((await stored(page, 'schedules')).find((s) => s.id === hot.id)).toMatchObject({ reviews: 8, stability: 120 });
+
+  // Signed out: said once it used to work, and signing in catches up without reopening the app.
+  await page.evaluate(() => localStorage.removeItem('lastOnlineBackup')); // even on a device that has only ever read
+  status = 401;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('alert')).toContainText('stopped syncing');
+  await page.getByRole('button', { name: 'Open Settings' }).click();
+  await page.route('**/api/login', (route) => route.fulfill(route.request().method() === 'POST' ? { json: { ok: true } } : { status: 401, json: { error: 'no' } }));
+  await tab(page, 'Phrases');
+  await tab(page, 'Settings');
+  let answer = () => {};
+  slow = new Promise((done) => { answer = done; });
+  await page.evaluate(() => window.dispatchEvent(new Event('focus'))); // a try that is still waiting to be refused
+  const waiting = page.waitForRequest('**/api/login');
+  status = 200;
+  const before = since.length;
+  await page.getByLabel('Passcode').fill('not-a-real-one');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await waiting;
+  answer();
+  await expect.poll(() => since.length).toBeGreaterThan(before);
+  await tab(page, 'Practice');
+  await expect(page.getByRole('alert')).toHaveCount(0);
 });

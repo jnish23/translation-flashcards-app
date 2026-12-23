@@ -1,5 +1,6 @@
 import type { Collection } from './backup.js';
-import { EMPTY, parseCollection } from './backup.js';
+import { EMPTY, parseCollection, readableOnly } from './backup.js';
+import { PULLED_KEY } from './db.js';
 import type { Reply, Turn } from './scenes.js';
 import type { Grade, GradeRequest, LearningRequest, LearningResult, RoleplayReview } from './types.js';
 
@@ -53,17 +54,23 @@ const ATTEMPTS_SENT = 'attemptsSentUpTo';
 const UNSAVED = 'changedSinceBackup';
 const BATCH = 500; // records of each kind per request, to stay well under Vercel's 4.5 MB
 
+export const hasSynced = () => !!lastBackup() || localStorage.getItem(PULLED_KEY) !== null;
 export const lastBackup = () => localStorage.getItem(LAST_BACKUP);
 export const needsBackup = () => localStorage.getItem(UNSAVED) !== null;
 export const markChanged = () => localStorage.setItem(UNSAVED, crypto.randomUUID());
 /** After an import: old attempts may have arrived that the online copy has never seen. */
-export const resendAttempts = () => localStorage.removeItem(ATTEMPTS_SENT);
+export const resendAttempts = () => {
+  localStorage.removeItem(ATTEMPTS_SENT);
+  markChanged(); // so that a backup already under way does not put the date back
+};
 
 /** Sends all phrases and schedules, and the attempts not sent before. The server skips any it has. */
 export async function backUpOnline(read: () => Promise<Collection>): Promise<string> {
   const change = localStorage.getItem(UNSAVED);
-  const since = localStorage.getItem(ATTEMPTS_SENT) ?? '';
   const started = new Date().toISOString();
+  const sent = localStorage.getItem(ATTEMPTS_SENT);
+  // Clocks get corrected, so go back a day further, and send everything if that date is still to come.
+  const since = sent && sent <= started ? new Date(Date.parse(sent) - 86_400_000).toISOString() : '';
   const data = await read(); // after the lines above, so anything saved from here on is noticed
   const all = { ...data, attempts: data.attempts.filter((a) => a.at >= since) };
   const part = (i: number): Collection => ({
@@ -78,14 +85,43 @@ export async function backUpOnline(read: () => Promise<Collection>): Promise<str
   return started;
 }
 
-export async function fetchBackup(): Promise<Collection> {
-  const found: Record<string, unknown[]> = { items: [], schedules: [], attempts: [] };
+/** What is online, or only what arrived there since a time by its own clock. */
+async function download(since = ''): Promise<{ found: Record<keyof Collection, unknown[]>; at: string }> {
+  const found: Record<keyof Collection, unknown[]> = { items: [], schedules: [], attempts: [] };
   let after: string | null = '';
+  let at = '';
   while (after !== null) {
-    const page: { records: { key: string; record: unknown }[]; next: string | null } = await call(`backup?after=${encodeURIComponent(after)}`);
-    for (const { key, record } of page.records) found[key.split('/')[0]]?.push(record);
+    const page: { records: { key: string; record: unknown }[]; next: string | null; at: string } = await call(`backup?after=${encodeURIComponent(after)}&since=${encodeURIComponent(since)}`);
+    for (const { key, record } of page.records) found[key.split('/')[0] as keyof Collection]?.push(record);
+    at ||= page.at; // from the first page: anything saved while the rest downloads is fetched next time
     after = page.next;
   }
+  return { found, at };
+}
+
+export async function fetchBackup(): Promise<Collection> {
+  const { found } = await download();
   if (!found.items.length) throw new Error('There is no online backup yet.');
   return parseCollection({ ...EMPTY, ...found });
+}
+
+const OVERLAP = 5 * 60_000; // a slow upload can arrive a little out of order
+
+/** Fetches what other devices have saved since the last time. True when something here changed. */
+export async function pullOnline(merge: (incoming: Collection) => Promise<boolean>): Promise<boolean> {
+  const from = localStorage.getItem(PULLED_KEY);
+  const { found, at } = await download(from ?? '');
+  const { records, skipped } = readableOnly(found);
+  const changed = records.items.length + records.schedules.length + records.attempts.length > 0 && await merge(records);
+  // Not moved on after something from a newer version of the app, which is asked for again once this one updates,
+  // nor when the database was created anew meanwhile, which clears the date so that everything is fetched.
+  if (!skipped && localStorage.getItem(PULLED_KEY) === from && Number.isFinite(Date.parse(at))) localStorage.setItem(PULLED_KEY, new Date(Date.parse(at) - OVERLAP).toISOString());
+  return changed;
+}
+
+/** Sends what was just saved, so another device can have it straight away. The full backup stays due, in case this fails. */
+export async function pushOnline(records: Partial<Collection>): Promise<void> {
+  const all = { ...EMPTY, ...records };
+  if (!lastBackup() || all.items.length + all.schedules.length + all.attempts.length > BATCH) return;
+  await call('backup', all);
 }
