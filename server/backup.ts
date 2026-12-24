@@ -11,7 +11,8 @@ const storable = (_: string, value: unknown) => (typeof value === 'string' ? val
 
 function database(): Sql {
   if (!process.env.DATABASE_URL) throw new HttpError(503, 'Online backup is not set up yet.');
-  return neon(process.env.DATABASE_URL) as unknown as Sql;
+  // The driver's own message repeats the whole address, password included, and errors are logged.
+  try { return neon(process.env.DATABASE_URL) as unknown as Sql; } catch { throw new HttpError(503, 'Online backup is not set up yet: DATABASE_URL is not a valid address.'); }
 }
 
 /**

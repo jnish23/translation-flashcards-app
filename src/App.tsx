@@ -31,7 +31,8 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
   const [error, setError] = useState('');
   const [round, setRound] = useState(0); // goes up to sync once more
   const [pulls, setPulls] = useState(0);
-  const [behind, setBehind] = useState(false); // signed out, or days without a backup, though it used to work
+  const [behind, setBehind] = useState(''); // why this device has not synced, when that needs the learner
+  const [updated, setUpdated] = useState(false); // a new version of the app has arrived
   const [section, setSection] = useState<Section>('talk');
   const [scene, setScene] = useState<Scene | null>(null);
   const [asked, setAsked] = useState<Pattern | null>(null); // a grammar form chosen in Study, for Practice to teach
@@ -61,11 +62,16 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
     if (syncing.current !== 'no') { syncing.current = 'again'; return; } // e.g. signed in while the last try was still failing
     syncing.current = 'yes';
     // Each is tried again on the next open, and one failing must not stop the other.
-    let signedOut = false;
-    try { if (await pullOnline(merge)) { setData(await load()); setPulls((n) => n + 1); } } catch (err) { signedOut = err instanceof ApiError && err.status === 401; }
-    try { if (needsBackup()) await backUpOnline(load); } catch { /* later */ }
+    let problem: ApiError | null = null;
+    const failed = (err: unknown) => { if (err instanceof ApiError && err.status) problem ??= err; }; // 0 is only a missing connection
+    try { if (await pullOnline(merge)) { setData(await load()); setPulls((n) => n + 1); } } catch (err) { failed(err); }
     const last = lastBackup();
-    setBehind((signedOut && hasSynced()) || (!!last && needsBackup() && Date.now() - new Date(last).getTime() > 3 * 86_400_000));
+    try { if (needsBackup() || !last) await backUpOnline(load); } catch (err) { failed(err); }
+    const { status, message } = (problem as ApiError | null) ?? { status: 0, message: '' };
+    const old = (date: string, days: number) => Date.now() - new Date(date).getTime() > days * 86_400_000;
+    if (hasSynced()) setBehind(status === 401 || (last && needsBackup() && old(last, 3)) ? 'This device has stopped syncing. Your practice is safe here, but other devices may not have it. You probably need to sign in again.' : '');
+    // It has never worked, so nothing above would notice. A day of practice is worth protecting.
+    else setBehind(status && (await load()).attempts.some((a) => old(a.at, 1)) ? `Your practice is only saved on this device. ${message}` : '');
     const again = syncing.current as string === 'again';
     syncing.current = 'no';
     if (again) setRound((n) => n + 1);
@@ -81,6 +87,17 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
     window.addEventListener('focus', refresh); // two windows side by side are both visible all the time
     return () => { document.removeEventListener('visibilitychange', refresh); window.removeEventListener('focus', refresh); };
   }, [backUp]);
+
+  // A phone can keep the app open for days. Look for a new version on returning, and let the learner choose when to change.
+  useEffect(() => {
+    const sw = navigator.serviceWorker;
+    if (!sw?.controller) return; // the very first visit already has the newest
+    const arrived = () => setUpdated(true);
+    const look = () => { if (document.visibilityState === 'visible') sw.getRegistration().then((r) => r?.update()).catch(() => {}); };
+    sw.addEventListener('controllerchange', arrived);
+    document.addEventListener('visibilitychange', look);
+    return () => { sw.removeEventListener('controllerchange', arrived); document.removeEventListener('visibilitychange', look); };
+  }, []);
 
   async function keepOldData() {
     await exportFile('japanese-flashcards-old-data.txt', localStorage.getItem(LEGACY_KEY) ?? '', 'text/plain');
@@ -131,9 +148,15 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
       </nav>
       <main className="app__main">
         {error && <div className="error-box" role="alert"><p>{error}</p></div>}
+        {updated && (
+          <div className="note" role="status">
+            <p>A new version of the app is ready. Finish what you are doing first.</p>
+            <button className="export-btn" onClick={() => location.reload()}>Reload now</button>
+          </div>
+        )}
         {behind && view !== 'settings' && (
           <div className="error-box" role="alert">
-            <p>This device has stopped syncing. Your practice is safe here, but other devices may not have it. You probably need to sign in again.</p>
+            <p>{behind}</p>
             <button className="export-btn" onClick={() => setView('settings')}>Open Settings</button>
           </div>
         )}
@@ -143,10 +166,10 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
             <button className="export-btn" onClick={() => void keepOldData().catch(() => setError('The file was not saved. Try again.'))}>Save old data</button>
           </div>
         )}
-        {/* These two stay mounted, so looking something up does not lose an answer or a conversation. */}
+        {/* These three stay mounted, so looking something up, or signing in, does not lose an answer or a conversation. */}
         <div hidden={view !== 'practice'}><Practice key={restores} data={live} all={all} commit={commit} pulls={pulls} asked={asked} onAsked={() => setAsked(null)} skipped={skipped} onFinished={() => void backUp()} next={next} /></div>
         <div hidden={view !== 'study'}><Study data={data} live={live} study={study} commit={commit} section={section} onSection={setSection} scene={scene} onScene={setScene} onKnown={setSkipped} onTeach={(p) => { setAsked(p); setView('practice'); }} /></div>
-        {view === 'translate' && <Learn data={live} notes={notes} commit={commit} />}
+        <div hidden={view !== 'translate'}><Learn data={live} notes={notes} commit={commit} /></div>
         {view === 'phrases' && <Phrases data={{ ...live, items: live.items.filter((i) => i.kanji) }} commit={commit} />}
         {view === 'settings' && <Settings data={data} commit={commit} onSignedIn={() => void backUp()} onRestored={() => setRestores((n) => n + 1)} />}
       </main>

@@ -168,7 +168,7 @@ test('translate for an audience, save once, mark checked, back up and restore', 
   await tab(page, 'Phrases');
   await expect(page.getByText('41 phrases')).toBeVisible();
   page.on('dialog', (d) => void d.accept('Yuki'));
-  await page.getByText('Good morning').click();
+  await page.locator('summary', { hasText: 'Good morning' }).click();
   await page.getByRole('button', { name: 'Someone checked this' }).click();
   await expect(page.getByText('Checked by Yuki')).toBeVisible();
   await page.screenshot({ path: 'screenshots/phrases.png' });
@@ -1154,4 +1154,21 @@ test('a dropped database is fetched again, an old window cannot shorten a histor
   await expect.poll(() => since.length).toBeGreaterThan(before);
   await tab(page, 'Practice');
   await expect(page.getByRole('alert')).toHaveCount(0);
+});
+
+test('a backup that has never worked is reported after a day, and Translate keeps its text while signing in', async ({ page }) => {
+  await page.goto('/');
+  await tab(page, 'Translate');
+  await page.getByLabel('What do you want to say?').fill('Wash your hands');
+  await tab(page, 'Settings');
+  await tab(page, 'Translate');
+  await expect(page.getByLabel('What do you want to say?')).toHaveValue('Wash your hands');
+  await tab(page, 'Practice');
+  await page.getByRole('button', { name: /show me/ }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+  await expect(page.getByText('only saved on this device')).toHaveCount(0);
+  await page.clock.setFixedTime(new Date(Date.now() + 2 * 86_400_000));
+  await noLesson(page);
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText('Your practice is only saved on this device. Not set up.');
 });
