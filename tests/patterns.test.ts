@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { hintFor, ratingFor } from '../src/grading';
-import { formForToday, formToRefresh, knownForm, makeFits, nextForm, PATH, PATTERNS, patternItems, progressOf, requiredForm, startPattern, TRY } from '../src/patterns';
-import { buildQueue, knownSchedule, newSchedule } from '../src/schedule';
+import { cueFades, formForToday, formToRefresh, freshItems, freshSentence, knownForm, makeFits, nextForm, PATH, PATTERNS, patternItems, progressOf, requiredForm, startPattern, TRY } from '../src/patterns';
+import { buildQueue, knownSchedule, newSchedule, setAside } from '../src/schedule';
+import { HEARD, heardItems } from '../src/heard';
+import { SCENES, TALKS, talkFor } from '../src/scenes';
 import { starterItems } from '../src/starter';
 import { type Collection, parseBackup, serializeBackup } from '../src/backup';
 import type { Attempt } from '../src/types';
@@ -19,6 +21,24 @@ test('drills: ids are unique, readings are pure kana, and every one starts unver
     assert.equal(i.verified_by, null);
   }
   for (const p of PATTERNS) assert.ok(p.examples.length >= 3 && p.build.length >= 2, p.id);
+});
+
+test('sentences to hear and new sentences for old forms: unique ids, pure kana, unverified', () => {
+  const more = [...heardItems(() => ''), ...freshItems()];
+  assert.equal(new Set([...items, ...starterItems(), ...more].map((i) => i.id)).size, items.length + starterItems().length + more.length);
+  assert.equal(freshItems().length, PATTERNS.filter((p) => !p.register).length);
+  const lines = [...HEARD.values(), ...SCENES.flatMap((s) => [s.opener, s.other]), ...TALKS.map((s) => s.opener)].map((l) => ({ id: l.english, kanji: l.japanese, reading: l.reading }));
+  for (const i of [...more, ...lines]) {
+    assert.match(i.reading, /^[\p{Script=Hiragana}\p{Script=Katakana}ー、。？！「」]+$/u, i.id);
+    assert.match(i.reading, new RegExp(i.kanji.replace(/[\p{Script=Han}\d]+/gu, '.+')), i.id);
+  }
+  assert.ok(more.every((i) => i.verified_by === null && i.pattern === null && i.romaji));
+});
+
+test('there is a talk on two days a week, a different one each time', () => {
+  const days = Array.from({ length: 21 }, (_, i) => talkFor(new Date(2026, 11, 20 + i))?.id);
+  assert.equal(days.filter(Boolean).length, 6);
+  assert.equal(new Set(days.filter(Boolean)).size, 6);
 });
 
 test('tone drills ask for no form; grammar drills do, and avoiding the form means Again', () => {
@@ -174,4 +194,42 @@ test('building a word: what the lesson itself teaches is accepted, and the class
   const word = (id: string, n: number) => PATTERNS.find((p) => p.id === id)!.make![n];
   for (const [id, n, typed] of [['nakya', 0, '寝なきゃいけない'], ['chau', 1, 'こぼしちゃった'], ['younaru', 0, '話せるようになった'], ['teoku', 0, '作っとく'], ['houga', 0, '寝た方がいいよ'], ['sugiru', 0, '飲み過ぎる'], ['takoto', 0, '食べた事がある'], ['chadame', 0, '押しちゃ駄目だよ'], ['temoii', 0, '見ても良いよ'], ['sou', 0, 'たのしそうだね']] as const) assert.ok(makeFits(typed, word(id, n)), typed);
   for (const [id, n, typed] of [['eru', 0, 'のめるだよ'], ['sugiru', 0, 'のみすぎるだよ'], ['temoii', 0, 'みてもいいだよ']] as const) assert.ok(!makeFits(typed, word(id, n)), typed);
+});
+
+test('a learned form is no longer named, and gives one new sentence at a time', () => {
+  const now = new Date(2026, 11, 22, 9);
+  const tara = patternItems(PATTERNS.find((p) => p.id === 'tara')!);
+  const naide = patternItems(PATTERNS.find((p) => p.id === 'naide')!);
+  assert.ok(cueFades(tara[0], 7, tara));
+  assert.ok(!cueFades(tara[0], 6.9, tara) && !cueFades(tara[0], null, tara));
+  assert.ok(!cueFades(tara[0], 30, [tara[0]])); // the one check of a form marked as known names it
+  const tone = PATTERNS.find((p) => p.register)!;
+  assert.ok(!cueFades(patternItems(tone)[0], 30, patternItems(tone)));
+
+  const known = (list: typeof tara) => list.map((i) => ({ ...knownSchedule(i.id, 'production', now), stability: 30 }));
+  assert.equal(freshSentence({ items: tara, schedules: tara.map((i) => newSchedule(i.id, 'production', now.toISOString())) }, now), null);
+  const learned = { items: [...tara, ...naide], schedules: known([...tara, ...naide]) };
+  const first = freshSentence(learned, now)!;
+  assert.match(first.items[0].id, /^fresh-(tara|naide)$/);
+  assert.equal(first.schedules[0].due_date, new Date(2026, 11, 23).toISOString());
+  const withFirst = { items: [...learned.items, ...first.items], schedules: [...learned.schedules, ...first.schedules] };
+  assert.equal(freshSentence(withFirst, now), null); // one still waiting
+  const second = freshSentence({ ...withFirst, items: withFirst.items.map((i) => (i.id === first.items[0].id ? { ...i, deleted: true } : i)) }, now)!;
+  assert.notEqual(second.items[0].id, first.items[0].id); // a deleted one never comes back
+});
+
+test('a sentence set aside does not hold its form back', () => {
+  const now = new Date();
+  const pattern = PATTERNS.find((p) => p.id === 'tara')!;
+  const cards = patternItems(pattern);
+  const schedules = cards.map((i, n) => (n ? setAside(newSchedule(i.id, 'production', now.toISOString()), now) : knownSchedule(i.id, 'production', now)));
+  assert.equal(progressOf(pattern, { items: cards, schedules }).state, 'done');
+});
+
+test('a form that had its refresher this week is not refreshed again', () => {
+  const cards = patternItems(PATTERNS.find((p) => p.id === 'tara')!);
+  const attempts = [{ item_id: cards[0].id, rating: 'again', at: new Date(2026, 11, 21, 9).toISOString() } as Attempt];
+  const now = new Date(2026, 11, 22, 9);
+  assert.equal(formToRefresh({ items: cards, schedules: [], attempts }, now)?.id, 'tara');
+  assert.equal(formToRefresh({ items: cards, schedules: [], attempts }, now, ['tara']), null);
 });

@@ -9,12 +9,13 @@ import type { Audience, Item, Suggestion } from './types';
 const MOST = 3; // at a time, so they really get learned
 
 /** Something is coming up: get a few sentences for it, and pick the ones to learn. */
-export function Situation({ commit }: { commit: (records: Partial<Collection>) => Promise<boolean> }) {
+export function Situation({ commit, onPractise }: { commit: (records: Partial<Collection>) => Promise<boolean>; onPractise: (ids: string[]) => void }) {
   const [about, setAbout] = useState('');
   const [audience, setAudience] = useState<Audience>('stranger');
   const [found, setFound] = useState<{ sentences: Suggestion[]; model: string; about: string; audience: Audience } | null>(null);
   const [chosen, setChosen] = useState<ReadonlySet<number>>(new Set());
   const [status, setStatus] = useState<'idle' | 'working' | 'saving' | 'saved'>('idle');
+  const [saved, setSaved] = useState<string[]>([]);
   const [error, setError] = useState('');
 
   async function ask() {
@@ -51,6 +52,7 @@ export function Situation({ commit }: { commit: (records: Partial<Collection>) =
     });
     if (!await commit({ items, schedules: items.map((i) => newSchedule(i.id, 'production', i.created_at)) })) return setStatus('idle');
     setStatus('saved');
+    setSaved(items.map((i) => i.id));
     setFound(null);
     setAbout('');
   }
@@ -71,6 +73,7 @@ export function Situation({ commit }: { commit: (records: Partial<Collection>) =
       </form>
       {error && <div className="error-box" role="alert"><p>{error}</p></div>}
       <p role="status">{status === 'saved' ? 'Saved. They join your practice, at least one a day.' : found && !found.sentences.length ? 'None of the sentences passed the check. Try describing it another way.' : ''}</p>
+      {status === 'saved' && <button className="export-btn" onClick={() => onPractise(saved)}>Practise {saved.length === 1 ? 'it' : 'them'} now</button>}
       {found && found.sentences.length > 0 && (
         <>
           <p className="input-hint">Pick up to {MOST}. <span className="tag tag--unverified">Unverified</span> One AI pass wrote these and a second one dropped the odd ones. No person has checked them.</p>

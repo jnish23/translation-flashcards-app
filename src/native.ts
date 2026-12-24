@@ -29,9 +29,10 @@ export async function exportFile(name: string, contents: string, type: string) {
   }
 }
 
-/** The phone's share sheet, or the clipboard where there is none. Closing the sheet is not an error. */
-export async function shareText(text: string) {
-  if (navigator.share) return navigator.share({ text }).catch((e: Error) => { if (e.name !== 'AbortError') throw e; });
+/** The phone's share sheet, or the clipboard where there is none. Closing the sheet is not an error, but false: nothing was sent. */
+export async function shareText(text: string): Promise<boolean> {
+  if (navigator.share) return navigator.share({ text }).then(() => true, (e: Error) => { if (e.name !== 'AbortError') throw e; return false; });
   await navigator.clipboard.writeText(text);
   alert('Copied. Paste it into a message.');
+  return true;
 }

@@ -405,6 +405,26 @@ export const KANJI: Record<string, [parts: string, meaning: string, story: strin
   '菓': ['艹 田 木', 'sweets, cakes', 'Grass, a rice field and a tree: something from each goes into the sweets.'],
   '束': ['木 口', 'bundle', 'A rope loops around the branches of a tree and ties them in a bundle.'],
   '定': ['宀', 'settle, decide', 'Everyone sits down under one roof until it is settled.'],
+  '二': ['', 'two', 'Two lines, two things.'],
+  '四': ['囗 儿', 'four', 'Somebody hides inside the fence, but the legs show. Everything on four legs.'],
+  '九': ['', 'nine', 'Almost a ten, but one end is bent out of shape: only nine.'],
+  '水': ['', 'water', 'A stream runs down the middle and splashes off on both sides.'],
+  '茶': ['艹 人 木', 'tea', 'Grass above, a tree below, and a person in between picking the leaves: tea.'],
+  '忙': ['忄 亡', 'busy', 'The heart is gone from it all: that is what being too busy feels like.'],
+  '何': ['亻 可', 'what', 'A person at the side asks "Can I...?" and you did not catch the rest: "What?"'],
+  '荷': ['艹 何', 'load, luggage', 'A big bundle of grass, and underneath it, what? Somebody carrying a heavy load.'],
+  '昨': ['日', 'yesterday, last', 'The day on the left has been cut off by the saw on the right: it is over. Yesterday.'],
+  '背': ['月', 'back', 'Two people sit back to back on top of the moon.'],
+  '辛': ['立 十', 'spicy', 'Ten bites of it, and you stand up and shout: spicy!'],
+  '院': ['⻖ 宀', 'institution', 'On the hillside, one big roof with many people under it: an institution, like a hospital.'],
+  '抱': ['扌 勹', 'hold, hug', 'A hand reaches out, a wrapping arm goes round: a hug.'],
+  '歳': ['止 小', 'years old', 'Stop for a small moment on your birthday: you are a year older.'],
+  '乗': ['木', 'ride, get on', 'Someone has got on top of a tree and is riding it.'],
+  '馬': ['', 'horse', 'The mane blows back at the top, and four hooves gallop underneath.'],
+  '通': ['マ 用 ⻌', 'pass through, commute', 'Put on your little cap, for use on the path: you pass this way every day.'],
+  '捨': ['扌 人 土 口', 'throw away', 'A hand takes what a person does not want, and the earth opens its mouth for it: thrown away.'],
+  '箱': ['木 目', 'box', 'Wood all round, and one eye at the gap: what is in the box?'],
+  '壁': ['尸 口 辛 土', 'wall', 'A mouth met something spicy. Now it is all over the hanging cloth and the earth wall.'],
 };
 
 /** Words made of several kanji, or with a surprise in them. The rest borrow the story of their kanji. */
@@ -467,7 +487,8 @@ export const ACCEPT: Record<string, string> = {
   '元気': 'healthy; well; energetic', '大変': 'hard; tough', '初めて': 'first time', '間に合う': 'be in time; make it', '怖い': 'scared', '寒い': 'cold', '眠い': 'sleepy; tired', '不便': 'inconvenient', '住まう': 'live', '寝不足': 'not enough sleep; sleep deprived',
   '急に': 'suddenly', '付ける': 'turn on; put on', '片付ける': 'tidy; clean up; put away', '散歩': 'walk; take a walk', '勉強': 'study; studying', '練習': 'practice; practise', '予定': 'plan; schedule', '特に': 'especially', '安心': 'relief; relieved', '調子': 'condition',
   '気をつける': 'watch out; take care', '迎える': 'pick up; welcome', '忘れ物': 'forgotten item; something forgotten; lost property', '菓子': 'snack; candy', '作文': 'essay', '知らせる': 'let someone know; inform; tell', '起こす': 'wake up; wake someone up',
-  '保育園': 'daycare; nursery; preschool', '越す': 'cross', '切手': 'stamp', '招待': 'invite; invitation',
+  '保育園': 'daycare; nursery; preschool', '病院': 'hospital; clinic', '辛い': 'spicy; hot', '荷物': 'luggage; baggage; bags; things', '忙しい': 'busy', '越す': 'cross', '歳': 'years old; age; year', '通う': 'commute; go to; attend', '通る': 'pass; pass through; go through', '抱く': 'hold; hug; embrace', '抱っこ': 'hug; hold; carry; being held', '乗る': 'ride; get on; get in', '辛': 'spicy; hot', '院': 'institution; hospital', '背': 'back; height', '昨': 'yesterday; last; previous',
+  '切手': 'stamp', '招待': 'invite; invitation',
 };
 
 /** Everyday words that use each kanji, in the order worth learning. `text:reading` picks one of several readings. */
@@ -494,4 +515,5 @@ export const USES: Record<string, string> = {
   '花': '花', '犬': '犬', '魚': '魚', '肉': '肉 牛肉', '薬': '薬', '色': '色', '早': '早い 早く', '家': '家:いえ',
   '心': '心:こころ 安心', '体': '体', '顔': '顔', '好': '好き', '牛': '牛 牛乳 牛肉', '乳': '牛乳', '雪': '雪',
   '開': '開く:あく 開ける:あける', '約': '予約 約束', '平': '平日', '予': '予約 予定', '布': '財布', '私': '私:わたし', '財': '財布', '払': '払う', '混': '混む', '汚': '汚い 汚れる:よごれる', '忘': '忘れる 忘れ物', '菓': '菓子', '束': '約束', '定': '予定',
+  '二': '二つ 二人', '四': '四つ', '九': '九つ', '水': '水:みず', '茶': '茶', '忙': '忙しい', '何': '何:なに', '荷': '荷物', '昨': '昨日', '背': '背中', '辛': '辛い:からい', '院': '病院', '抱': '抱く:だく', '歳': '歳', '乗': '乗る', '馬': '馬', '通': '通う 通る', '捨': '捨てる', '箱': '箱', '壁': '壁',
 };

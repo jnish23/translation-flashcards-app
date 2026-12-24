@@ -21,6 +21,7 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const spoken: string[] = [];
     Object.assign(window, { spoken });
+    Math.random = () => 0; // which of two openers a scene begins with
     speechSynthesis.getVoices = () => (sessionStorage.getItem('voice') ? [{ lang: 'ja-JP' }] : []) as SpeechSynthesisVoice[];
     speechSynthesis.speak = (u) => void spoken.push(u.text);
     Object.defineProperty(SpeechSynthesisUtterance.prototype, 'voice', { set() {}, get: () => null });
@@ -56,7 +57,7 @@ test('answer, grade, dispute, fail, second try, and progress survives a reload',
   await page.getByRole('button', { name: 'Next' }).click();
 
   // Marked wrong, and the learner disagrees.
-  reply = grade({ conveys_intent: false, issues: [{ original: '何歳', replacement: 'おいくつ', explanation: 'Because.', kind: 'error', severity: 'major' }] });
+  reply = grade({ issues: [{ original: '何歳', replacement: 'おいくつ', explanation: 'Because.', kind: 'error', severity: 'major' }] });
   await page.getByLabel('Your answer').fill('お子さんは何歳ですか');
   await page.getByRole('button', { name: 'Check my answer' }).click();
   // First a chance to fix it, with the place marked and the answer still hidden.
@@ -119,14 +120,14 @@ test('the old deck moves across once and the original is untouched', async ({ pa
   expect(schedules.filter((s) => String(s.id).startsWith('old'))).toHaveLength(3);
   expect(await page.evaluate(() => localStorage.getItem('flashcards'))).toBe(old);
   await tab(page, 'Phrases');
-  await expect(page.getByText('42 phrases')).toBeVisible();
+  await expect(page.getByText('62 phrases')).toBeVisible();
   page.on('dialog', (d) => void d.accept());
   await page.getByText('Old phrase 3').click();
   await page.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByText('41 phrases')).toBeVisible();
+  await expect(page.getByText('61 phrases')).toBeVisible();
   await page.reload();
   await tab(page, 'Phrases');
-  await expect(page.getByText('41 phrases')).toBeVisible();
+  await expect(page.getByText('61 phrases')).toBeVisible();
 });
 
 test('a damaged old deck is reported and kept, not replaced', async ({ page }) => {
@@ -166,7 +167,7 @@ test('translate for an audience, save once, mark checked, back up and restore', 
   await expect(save).toHaveText('Saved!');
   await page.screenshot({ path: 'screenshots/translate.png', fullPage: true });
   await tab(page, 'Phrases');
-  await expect(page.getByText('41 phrases')).toBeVisible();
+  await expect(page.getByText('61 phrases')).toBeVisible();
   page.on('dialog', (d) => void d.accept('Yuki'));
   await page.locator('summary', { hasText: 'Good morning' }).click();
   await page.getByRole('button', { name: 'Someone checked this' }).click();
@@ -310,12 +311,12 @@ test('one damaged old card: the rest move, deletions stick, and late additions s
   await tab(page, 'Phrases');
   await page.locator('.phrase').filter({ hasText: 'Old phrase 1' }).locator('summary').first().click();
   await page.getByRole('button', { name: 'Delete' }).click();
-  await expect(page.getByText('41 phrases')).toBeVisible();
+  await expect(page.getByText('61 phrases')).toBeVisible();
   // A window still running the old version saves one more.
   await page.evaluate((v) => localStorage.setItem('flashcards', v), JSON.stringify([legacy(1), legacy(2), null, legacy(9)]));
   await page.reload();
   await tab(page, 'Phrases');
-  await expect(page.getByText('42 phrases')).toBeVisible();
+  await expect(page.getByText('62 phrases')).toBeVisible();
   await expect(page.locator('.phrase').filter({ hasText: 'Old phrase 1' })).toHaveCount(0);
   await expect(page.locator('.phrase').filter({ hasText: 'Old phrase 9' })).toHaveCount(1);
 });
@@ -324,7 +325,7 @@ test('a second try left overnight counts once, and the pair card waits a day', a
   await page.clock.install({ time: new Date('2026-12-22T21:00:00') });
   await noLesson(page);
   const pair = [legacy(1), legacy(2, { prompt: 'Old phrase 1', card_type: 'recognition', due_date: '2026-01-02T00:00:00Z' })];
-  await page.addInitScript((v) => { localStorage.setItem('flashcards', v); localStorage.setItem('starterSeeded', '1'); }, JSON.stringify(pair));
+  await page.addInitScript((v) => { localStorage.setItem('flashcards', v); localStorage.setItem('starterSeeded', '1'); localStorage.setItem('heardSeeded', '1'); }, JSON.stringify(pair));
   await page.goto('/');
   await expect(page.getByText('1 left')).toBeVisible();
   await page.getByRole('button', { name: /show me/ }).click();
@@ -563,10 +564,10 @@ test("something I couldn't say: noted offline, looked up later, then corrected b
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: 'screenshots/notes.png', fullPage: true });
   await tab(page, 'Phrases');
-  await expect(page.getByText('40 phrases')).toBeVisible(); // a note is not a phrase yet
+  await expect(page.getByText('60 phrases')).toBeVisible(); // a note is not a phrase yet
   await tab(page, 'Practice');
   await expect(page.getByText('5 left')).toBeVisible();
-  expect((await stored(page, 'schedules'))).toHaveLength(40);
+  expect((await stored(page, 'schedules'))).toHaveLength(60);
 
   await tab(page, 'Translate');
   await page.getByRole('button', { name: 'Find the Japanese' }).click();
@@ -577,8 +578,8 @@ test("something I couldn't say: noted offline, looked up later, then corrected b
   expect(asked[0].context).toContain('at the park');
   await page.getByRole('button', { name: 'Save', exact: true }).first().click(); // a second option is a card of its own
   await tab(page, 'Phrases');
-  await expect(page.getByText('42 phrases')).toBeVisible();
-  expect((await stored(page, 'schedules'))).toHaveLength(42);
+  await expect(page.getByText('62 phrases')).toBeVisible();
+  expect((await stored(page, 'schedules'))).toHaveLength(62);
 
   await page.getByRole('button', { name: 'Ask someone to check 15' }).click();
   expect(await page.evaluate(() => (window as unknown as { shared: string }).shared)).toContain('1. 砂場が閉まってる');
@@ -663,8 +664,8 @@ test('role-play: talk without corrections, survive a failed reply and a tab chan
   await page.screenshot({ path: 'screenshots/roleplay-review.png', fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(asked.at(-1)!.turns.map((t) => t.who)).toEqual(['them', 'me', 'them', 'me']); // ends on the learner's own line
-  expect((await stored(page, 'items')).filter((i) => i.context === 'Dinner time')).toMatchObject([{ kanji: 'ふーふーして食べよう', source: 'ai', source_model: 'claude-test', audience: 'child' }]);
-  expect(await stored(page, 'schedules')).toHaveLength(41);
+  expect((await stored(page, 'items')).filter((i) => String(i.context).startsWith('Dinner time. They said: '))).toMatchObject([{ kanji: 'ふーふーして食べよう', source: 'ai', source_model: 'claude-test', audience: 'child' }]);
+  expect(await stored(page, 'schedules')).toHaveLength(61);
 });
 
 test('kanji: skip known ones, meet a new one, change its story, answer it, and leave speaking practice alone', async ({ page }) => {
@@ -700,10 +701,11 @@ test('kanji: skip known ones, meet a new one, change its story, answer it, and l
     await expect(glyph).not.toHaveText(shown!);
   }
   // The meaning is typed. A slip gets one more try, and a right answer moves on by itself.
-  const name = (await stored(page, 'items')).find((i) => i.kind && i.kanji === first)!.prompt as string;
+  const card = (await stored(page, 'items')).find((i) => i.kind && i.kanji === first)!;
+  const [name, said] = [card.prompt, card.reading].map((x) => String(x).split(/[,、]/)[0]);
   const meaning = page.getByRole('textbox', { name: 'What does this kanji mean?' });
   await expect(meaning).toBeFocused();
-  await page.getByRole('textbox', { name: 'Any one of its readings' }).fill('いち');
+  await page.getByRole('textbox', { name: 'Any one of its readings' }).fill(said);
   await meaning.fill(`${name}x`);
   await meaning.press('Enter');
   await expect(page.getByText('Close. Is there a typing slip in the meaning?')).toBeVisible();
@@ -729,6 +731,16 @@ test('kanji: skip known ones, meet a new one, change its story, answer it, and l
   expect(await schedule()).toEqual({ ...good, reviews: 3 });
   expect((await stored(page, 'attempts')).filter((a) => a.item_id === `kanji-${first}`).map((a) => a.scheduled).sort()).toEqual([false, false, true]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  // Those missed above come round once more, last, as practice that cannot be graded again.
+  const again = page.locator('.kanji-card').getByText('Second try');
+  while (await page.locator('.kind--word').count() === 0) {
+    const shown = await glyph.textContent();
+    const second = await again.count();
+    await page.getByRole('button', { name: "I don't know" }).click();
+    await expect(page.getByRole('button', { name: 'I was right, mark it right' })).toHaveCount(second ? 0 : 1);
+    await page.getByRole('button', { name: 'Next' }).click();
+    await expect(glyph).not.toHaveText(shown!);
+  }
   // A word: its meaning and its reading. Enter goes to the box still empty.
   await expect(page.locator('.kind--word strong')).toHaveText('Vocabulary');
   const word = await glyph.textContent();
@@ -751,7 +763,7 @@ test('kanji: skip known ones, meet a new one, change its story, answer it, and l
   await tab(page, 'Practice');
   await expect(page.locator('.review-session').getByText('5 left')).toBeVisible(); // still five phrases
   await tab(page, 'Phrases');
-  await expect(page.getByText('40 phrases')).toBeVisible();
+  await expect(page.getByText('60 phrases')).toBeVisible();
   expect((await stored(page, 'items')).filter((i) => i.kind)).toHaveLength(7);
 });
 
@@ -929,7 +941,7 @@ test('getting ready for something: pick up to three checked sentences and learn 
   expect(asked).toEqual({ about: 'the dentist', audience: 'stranger' });
   expect((await stored(page, 'items')).filter((i) => i.source === 'ai')).toHaveLength(3);
   await page.reload();
-  await expect(page.locator('.review-card__prompt')).toHaveText('Sentence 1'); // ahead of the starter set
+  await expect(page.locator('.review-card__prompt')).toHaveText('Sentence 4'); // the newest, ahead of the starter set
   await expect(page.getByText('the dentist: at the desk')).toBeVisible();
 });
 
@@ -1113,7 +1125,7 @@ test('a dropped database is fetched again, an old window cannot shorten a histor
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     await expect.poll(() => since.length).toBeGreaterThan(count);
   }
-  await expect.poll(async () => (await stored(page, 'items')).length).toBe(40);
+  await expect.poll(async () => (await stored(page, 'items')).length).toBe(60);
   // Then with the app closed.
   await page.goto('/pwa-192.png'); // the same address, without the app
   await page.evaluate(() => new Promise((done) => { indexedDB.deleteDatabase('japanese').onsuccess = done; }));
@@ -1166,9 +1178,262 @@ test('a backup that has never worked is reported after a day, and Translate keep
   await tab(page, 'Practice');
   await page.getByRole('button', { name: /show me/ }).click();
   await page.getByRole('button', { name: 'Next' }).click();
+  await expect.poll(async () => (await stored(page, 'attempts')).length).toBe(1);
   await expect(page.getByText('only saved on this device')).toHaveCount(0);
   await page.clock.setFixedTime(new Date(Date.now() + 2 * 86_400_000));
   await noLesson(page);
   await page.reload();
   await expect(page.getByRole('alert')).toContainText('Your practice is only saved on this device. Not set up.');
+});
+
+/** The old app's cards, already met, due long ago. */
+const deckOf = (page: Page, cards: ReturnType<typeof legacy>[]) => page.addInitScript((v) => { for (const key of ['starterSeeded', 'heardSeeded']) localStorage.setItem(key, '1'); localStorage.setItem('flashcards', v); }, JSON.stringify(cards));
+const miss = async (page: Page) => { await page.getByRole('button', { name: /show me/ }).click(); await page.getByRole('button', { name: 'Next' }).click(); };
+const pass = async (page: Page) => {
+  await page.getByLabel('Your answer').fill('はい');
+  await page.getByRole('button', { name: 'Check my answer' }).click();
+  await page.getByRole('button', { name: 'Next' }).click();
+};
+
+test('a good place to stop after 12 cards, second tries first, and no second stop after going on', async ({ page }) => {
+  await page.route('**/api/grade', (route) => route.fulfill({ json: grade() }));
+  await deckOf(page, Array.from({ length: 20 }, (_, i) => legacy(i, { due_date: `2026-01-${String(i + 1).padStart(2, '0')}T00:00:00Z` })));
+  await page.goto('/');
+  await expect(page.getByText('12 left')).toBeVisible(); // the ones after the stop are not counted yet
+  await miss(page);
+  for (let i = 0; i < 5; i++) await pass(page);
+  await expect(page.getByText('Second try')).toBeVisible(); // five cards later
+  await pass(page);
+  for (let i = 0; i < 5; i++) await pass(page);
+  await expect(page.getByRole('heading', { name: 'That was the important part' })).toHaveCount(0);
+  await miss(page); // the twelfth: too fresh for a second try, so it stops all the same
+  await expect(page.getByRole('heading', { name: 'That was the important part' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Say this today' })).toBeVisible();
+  await page.screenshot({ path: 'screenshots/stop.png', fullPage: true });
+  await page.getByRole('button', { name: 'Do 9 more' }).click();
+  for (let i = 0; i < 9; i++) await pass(page);
+  await expect(page.getByRole('heading', { name: 'Done for today!' })).toBeVisible();
+});
+
+test('practise these now: a real review if it is due, rehearsal if it was done today, and a sync leaves the set alone', async ({ page }) => {
+  await page.route('**/api/grade', (route) => route.fulfill({ json: grade() }));
+  await deckOf(page, [...Array.from({ length: 30 }, (_, i) => legacy(i)), legacy(40, { prompt: 'Zoo one', due_date: '2026-02-01T00:00:00Z' }), legacy(41, { prompt: 'Zoo two', due_date: '2099-01-01T00:00:00Z' })]);
+  await page.goto('/');
+  await pass(page);
+  await tab(page, 'Phrases');
+  await page.getByLabel('Search phrases').fill('Zoo');
+  await page.getByRole('button', { name: 'Practise these 2' }).click();
+  await expect(page.locator('.review-card__prompt')).toContainText('Zoo');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await pass(page);
+  await expect(page.locator('.review-card__prompt')).toContainText('Zoo');
+  await pass(page);
+  await expect(page.getByRole('heading', { name: 'Those are done' })).toBeVisible();
+  const log = await stored(page, 'attempts');
+  expect(log.filter((a) => a.scheduled)).toHaveLength(2); // Zoo one was past what fits today, but due
+  expect(log.filter((a) => !a.scheduled)).toMatchObject([{ item_id: 'old41' }]);
+
+  // The one answered first today, again.
+  const first = log.find((a) => !['old40', 'old41'].includes(String(a.item_id)))!.item_id as string;
+  await tab(page, 'Phrases');
+  await page.getByLabel('Search phrases').fill(first.replace('old', 'Old phrase '));
+  await page.locator('.phrase:visible').first().locator('summary').first().click();
+  await page.getByRole('button', { name: 'Practise this now' }).first().click();
+  await expect(page.getByText('Extra practice')).toBeVisible();
+  await pass(page);
+  await page.getByRole('button', { name: "Go on with today's practice" }).click();
+  await expect(page.locator('.review-card__prompt')).toContainText('Old phrase');
+});
+
+test('a card that keeps slipping: the wrong part is named, and it can be set aside for a month', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-20T09:00:00') });
+  await noLesson(page);
+  await deckOf(page, [legacy(1)]);
+  await page.route('**/api/grade', (route) => route.fulfill({ json: grade({ conveys_intent: true, issues: [{ original: 'おはよ', replacement: 'おはようございます', explanation: 'x', kind: 'error', severity: 'major' }] }) }));
+  await page.goto('/');
+  for (const day of ['21', '22', '23']) {
+    await page.getByLabel('Your answer').fill('おはよ');
+    await page.getByRole('button', { name: 'Check my answer' }).click();
+    await page.getByRole('button', { name: 'I said it, show me the fix' }).click();
+    await page.getByRole('button', { name: 'Again', exact: true }).click();
+    if (day === '23') break;
+    await expect(page.getByText('This one keeps slipping.')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Next' }).click();
+    await expect.poll(async () => (await stored(page, 'attempts')).length).toBe(Number(day) - 20);
+    await page.clock.setFixedTime(new Date(`2026-12-${day}T09:00:00`));
+    await noLesson(page);
+    await page.reload();
+  }
+  await expect(page.getByText('Watch this part: おはようございます')).toBeVisible();
+  await page.screenshot({ path: 'screenshots/slipping.png', fullPage: true });
+  await page.getByRole('button', { name: 'Set it aside for a month' }).click();
+  await expect(page.getByRole('heading', { name: 'Done for today!' })).toBeVisible(); // no second try either
+  const [s] = await stored(page, 'schedules');
+  expect(s.reviews).toBe(4); // one from the old app, and three misses
+  expect(new Date(s.due_date as string).getTime()).toBeGreaterThan(new Date('2027-01-20T00:00:00').getTime());
+});
+
+test('heard, not read: the question is spoken, the words are a hint, and the grader is told the reply is open', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('voice', '1'));
+  let asked: Record<string, string> = {};
+  await page.route('**/api/grade', (route) => { asked = route.request().postDataJSON(); return route.fulfill({ json: grade() }); });
+  await page.goto('/');
+  await tab(page, 'Phrases');
+  await page.getByLabel('Search phrases').fill('My child turned two');
+  await page.locator('.phrase:visible').first().locator('summary').first().click();
+  await page.getByRole('button', { name: 'Practise this now' }).first().click();
+  await expect(page.getByText('They say something. Answer in Japanese.')).toBeVisible();
+  await expect(page.locator('.review-session')).not.toContainText('お子さん');
+  await expect(page.locator('.review-session')).not.toContainText('turned two last month.”');
+  await page.getByRole('button', { name: 'Hear it again' }).click();
+  expect(await spoken(page)).toContain('お子さん、おいくつですか？');
+  await page.screenshot({ path: 'screenshots/heard.png', fullPage: true });
+  await page.getByRole('button', { name: 'Show the words' }).click();
+  await expect(page.getByText('お子さん、おいくつですか？')).toBeVisible();
+  await page.getByLabel('Your answer').fill('にさいです');
+  await page.getByRole('button', { name: 'Check my answer' }).click();
+  await expect(page.getByRole('button', { name: 'Hard', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  expect(asked.prompt).toContain('A fitting reply to "お子さん、おいくつですか？"');
+  await page.screenshot({ path: 'screenshots/heard-answer.png', fullPage: true });
+});
+
+test('after a miss: the right version is heard, then said again with the words hidden', async ({ page }) => {
+  await page.addInitScript(() => sessionStorage.setItem('voice', '1'));
+  await page.route('**/api/grade', (route) => route.fulfill({ json: grade({ conveys_intent: false, meaning: 'It is summer.', improved: { kanji: '夏です', reading: 'なつです', romaji: 'natsu desu' } }) }));
+  await page.goto('/');
+  await page.getByLabel('Your answer').fill('なつです');
+  await page.getByRole('button', { name: 'Check my answer' }).click();
+  const card = page.locator('.answer-result');
+  await expect(card.getByText('熱いから、ふーふーしてね。').first()).toBeVisible(); // the answer to learn, not a tidy version of another sentence
+  await expect(card.getByText('夏です').first()).toBeHidden();
+  expect(await spoken(page)).toEqual(['熱いから、ふーふーしてね。']);
+  await page.screenshot({ path: 'screenshots/miss.png', fullPage: true });
+  await page.getByRole('button', { name: 'Say it from memory' }).click();
+  await expect(page.getByRole('heading', { name: 'Now say the whole sentence, from memory' })).toBeFocused();
+  await expect(page.locator('.review-session')).not.toContainText('ふーふー');
+  await page.getByRole('button', { name: 'I said it, next' }).click();
+  await expect(page.getByText("It's hot, so blow on it.")).toHaveCount(0);
+  expect(await stored(page, 'attempts')).toMatchObject([{ rating: 'again' }]);
+});
+
+test('tell it three times: the first is checked, the next two are only recorded', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-23T09:00:00') }); // a Wednesday
+  await noLesson(page);
+  const issues = [1, 2, 3].map((n) => ({ original: `x${n}`, replacement: `y${n}`, explanation: `Because ${n}.`, kind: 'error', severity: 'minor' }));
+  let asked: { scene?: string; turns?: unknown[] } = {};
+  await page.route('**/api/roleplay', (route) => { asked = route.request().postDataJSON(); return route.fulfill({ json: { model: 'm', went_well: '', next_time: '', turns: [{ english: 'x', issues, improved: { kanji: 'x', reading: 'x', romaji: 'x' } }] } }); });
+  await page.goto('/');
+  await tab(page, 'Study');
+  await page.getByRole('button', { name: /^Tell it three times: / }).click();
+  await page.getByRole('textbox', { name: 'Your answer' }).fill('こうえんにいった');
+  await page.getByRole('button', { name: 'Check it' }).click();
+  await expect(page.getByRole('heading', { name: 'Now tell it again, in 25 seconds' })).toBeFocused();
+  expect(asked.scene).toMatch(/^talk-/);
+  expect(asked.turns).toHaveLength(2);
+  await expect(page.getByText('y2')).toBeVisible();
+  await expect(page.getByText('y3')).toHaveCount(0); // two at most
+  await page.screenshot({ path: 'screenshots/talk.png', fullPage: true });
+});
+
+test('after the stop, a chosen phrase that is missed comes back, and going on shows cards again', async ({ page }) => {
+  await page.route('**/api/grade', (route) => route.fulfill({ json: grade() }));
+  await deckOf(page, [...Array.from({ length: 16 }, (_, i) => legacy(i, { due_date: `2026-01-${String(i + 1).padStart(2, '0')}T00:00:00Z` })), legacy(40, { prompt: 'Zoo', due_date: '2099-01-01T00:00:00Z' })]);
+  await page.goto('/');
+  for (let i = 0; i < 12; i++) await pass(page);
+  await expect(page.getByRole('button', { name: 'Do 4 more' })).toBeVisible();
+  const choose = async () => {
+    await tab(page, 'Phrases');
+    await page.getByLabel('Search phrases').fill('Zoo');
+    await page.getByRole('button', { name: 'Practise these 1' }).click();
+    await expect(page.getByText('1 left')).toBeVisible();
+  };
+  await choose();
+  await miss(page);
+  await expect(page.locator('.review-card__prompt')).toHaveText('Zoo'); // its second try, not the stop
+  await pass(page);
+  await page.getByRole('button', { name: "Go on with today's practice" }).click();
+  for (let i = 0; i < 4; i++) await pass(page); // 12 tries were made before, but it does not stop again
+  await expect(page.getByRole('heading', { name: 'Done for today!' })).toBeVisible();
+  await choose();
+  await pass(page);
+  await expect(page.getByRole('heading', { name: 'Done for today!' })).toBeVisible(); // nothing left to go on with
+});
+
+test('a rehearsal left overnight counts as the review once it is due', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-22T21:00:00') });
+  await noLesson(page);
+  await page.route('**/api/grade', (route) => route.fulfill({ json: grade() }));
+  await deckOf(page, [legacy(1, { due_date: new Date('2026-12-23T00:00:00').toISOString() })]);
+  await page.goto('/');
+  await tab(page, 'Phrases');
+  await page.getByLabel('Search phrases').fill('Old');
+  await page.getByRole('button', { name: 'Practise these 1' }).click();
+  await expect(page.getByText('Extra practice')).toBeVisible();
+  await page.clock.setFixedTime(new Date('2026-12-23T07:00:00'));
+  await noLesson(page);
+  await page.evaluate(() => { localStorage.setItem('grammar-later', new Date().toDateString()); document.dispatchEvent(new Event('visibilitychange')); });
+  await expect(page.getByText('Extra practice')).toHaveCount(0);
+  await pass(page);
+  await expect.poll(() => stored(page, 'attempts')).toMatchObject([{ scheduled: true }]);
+});
+
+test('the weekly check: closing the share sheet is not asking, and wording changed since is not marked as checked', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-12-22T09:00:00') });
+  await noLesson(page);
+  await page.route('**/api/grade', (route) => route.fulfill({ json: grade() }));
+  await page.addInitScript(() => {
+    navigator.share = () => (sessionStorage.getItem('send') ? Promise.resolve() : Promise.reject(new DOMException('', 'AbortError')));
+  });
+  await deckOf(page, Array.from({ length: 6 }, (_, i) => legacy(i, { due_date: '2026-12-01T00:00:00Z' })));
+  await page.goto('/');
+  await pass(page);
+  await expect.poll(async () => (await stored(page, 'attempts')).length).toBe(1);
+  await page.clock.setFixedTime(new Date('2026-12-31T09:00:00'));
+  await noLesson(page);
+  await page.reload();
+  while (await page.getByLabel('Your answer').count()) { await pass(page); await page.waitForTimeout(150); }
+  await page.getByRole('button', { name: 'Send them the 5' }).click();
+  await expect(page.getByText('What did they say?')).toHaveCount(0);
+  await page.evaluate(() => sessionStorage.setItem('send', '1'));
+  await page.getByRole('button', { name: 'Send them the 5' }).click();
+  await expect(page.getByText('You asked someone about 5 sentences')).toBeVisible();
+  await page.screenshot({ path: 'screenshots/checked.png', fullPage: true });
+  const sent = await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('human-check')!).sent));
+  await tab(page, 'Phrases');
+  await page.getByLabel('Search phrases').fill(sent[0].replace('old', 'Old phrase '));
+  const phrase = page.locator('.phrase:visible').first();
+  await phrase.locator('summary').first().click();
+  await phrase.getByText('Change the Japanese').click();
+  await phrase.getByRole('textbox', { name: 'Japanese' }).fill('おはようさん');
+  await phrase.getByRole('button', { name: 'Save the change' }).click();
+  await tab(page, 'Practice');
+  await expect(page.getByText('You asked someone about 4 sentences')).toBeVisible();
+});
+
+test('after the stop, another grammar form opens its lesson straight away', async ({ page }) => {
+  await page.route('**/api/grade', (route) => route.fulfill({ json: grade() }));
+  await deckOf(page, Array.from({ length: 17 }, (_, i) => legacy(i, { due_date: `2026-01-${String(i + 1).padStart(2, '0')}T00:00:00Z` })));
+  await page.goto('/');
+  for (let i = 0; i < 12; i++) await pass(page);
+  await expect(page.getByRole('heading', { name: 'That was the important part' })).toBeVisible();
+  await tab(page, 'Study');
+  await page.getByRole('button', { name: 'Grammar', exact: true }).click();
+  await page.getByRole('button', { name: /^(Start|Do it now anyway)$/ }).click();
+  await page.getByRole('button', { name: 'I know this already' }).click();
+  await page.getByRole('button', { name: 'Yes, this one' }).click();
+  await expect(page.getByRole('button', { name: "I don't know this one yet, teach me" })).toBeVisible();
+});
+
+test('a phrase due in both directions is a real review when it is chosen', async ({ page }) => {
+  await page.route('**/api/grade', (route) => route.fulfill({ json: grade() }));
+  await deckOf(page, [legacy(1, { due_date: '2026-02-01T00:00:00Z' }), legacy(2, { prompt: 'Old phrase 1', card_type: 'recognition', due_date: '2026-01-02T00:00:00Z' })]);
+  await page.goto('/');
+  await tab(page, 'Phrases');
+  await page.getByLabel('Search phrases').fill('Old');
+  await page.getByRole('button', { name: 'Practise these 1' }).click();
+  await expect(page.getByText('Say this in Japanese')).toBeVisible();
+  await expect(page.getByText('Extra practice')).toHaveCount(0);
+  await pass(page);
+  await expect(page.getByRole('heading', { name: 'Done for today!' })).toBeVisible();
+  expect(await stored(page, 'attempts')).toMatchObject([{ scheduled: true }]);
 });

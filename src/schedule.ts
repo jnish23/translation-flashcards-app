@@ -11,7 +11,7 @@ const model = FSRS6Model.create({
   config: { weights: [...FSRS6_DEFAULT_WEIGHTS], enableShortTerm: false, numRelearningSteps: 0 },
 });
 
-function midnight(date: Date, addDays = 0): Date {
+export function midnight(date: Date, addDays = 0): Date {
   const d = new Date(date);
   d.setHours(0, 0, 0, 0);
   d.setDate(d.getDate() + addDays);
@@ -59,32 +59,41 @@ export function dueReviews(items: Item[], schedules: Schedule[], attempts: Attem
     .filter((s) => !seen.has(s.item_id) && !!seen.add(s.item_id));
 }
 
+/** After every three reviews comes a new one, so that a short session reaches the new ones too. */
+function weave<T>(due: T[], fresh: T[]): T[] {
+  const [d, f] = [[...due], [...fresh]];
+  const mixed: T[] = [];
+  while (d.length || f.length) mixed.push(...d.splice(0, 3), ...f.splice(0, 1));
+  return mixed;
+}
+
 /**
- * Today's queue: due reviews up to the daily cap, then a few new ones.
- * While more reviews are due than fit, nothing new is added, so a missed week drains by itself.
+ * Today's queue: due reviews up to the daily cap, and a few new ones among them.
+ * While reviews fill the day only one new card is added, something the learner wanted to say, so a missed week still drains by itself.
  */
 export function buildQueue(items: Item[], schedules: Schedule[], attempts: Attempt[], now = new Date(), extra = 0): Schedule[] {
   const today = midnight(now).getTime();
   const done = attempts.filter((a) => a.scheduled && new Date(a.at).getTime() >= today);
-  const rank = new Map(items.map((i) => [i.id, i.pattern ? 0 : i.source === 'starter' ? 2 : 1]));
+  // A form just taught has to be used the same day. Then the learner's own phrases, one more sentence for a form already learned, and the starter set last.
+  const OWN = 1;
+  const rank = new Map(items.map((i) => [i.id, i.pattern ? 0 : i.source !== 'starter' ? OWN : i.id.startsWith('fresh-') ? 2 : 3]));
 
   const room = Math.max(0, DAILY_CAP + extra - done.length);
+  if (!room) return [];
   const due = dueReviews(items, schedules, attempts, now);
-  if (due.length > room) return due.slice(0, room);
-
   const seen = new Set([...attemptedToday(attempts, now), ...due.map((s) => s.item_id)]); // one direction would give away the other
 
   const newLeft = Math.max(0, NEW_PER_DAY + extra - done.filter((a) => a.was_new).length);
   const fresh = schedules
     .filter((s) => !s.last_review && rank.has(s.item_id) && new Date(s.due_date) <= now)
-    // A form just taught has to be used the same day. Then your own phrases, and the starter set last.
     .sort((a, b) => rank.get(a.item_id)! - rank.get(b.item_id)!
       || a.created_at.localeCompare(b.created_at))
     .filter((s) => !seen.has(s.item_id) && !!seen.add(s.item_id));
-  // The first new card of the day is something the learner wanted to say, if there is one, so drills cannot crowd it out.
-  const own = done.some((a) => a.was_new && rank.get(a.item_id) === 1) ? -1 : fresh.findIndex((s) => rank.get(s.item_id) === 1);
-  if (own > 0) fresh.unshift(...fresh.splice(own, 1));
-  return [...due, ...fresh.slice(0, Math.min(newLeft, room - due.length))];
+  // The first new card of the day is the learner's own newest phrase, if there is one, so nothing can crowd it out.
+  const own = !newLeft || done.some((a) => a.was_new && rank.get(a.item_id) === OWN) ? undefined
+    : fresh.filter((s) => rank.get(s.item_id) === OWN).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  if (due.length >= room) return own ? weave(due.slice(0, room - 1), [own]) : due.slice(0, room);
+  return weave(due, [...(own ? [own] : []), ...fresh.filter((s) => s !== own)].slice(0, Math.min(newLeft, room - due.length)));
 }
 
 /** How long some cards will take, from the learner's own pace. Null until there is enough to go on. */
@@ -137,4 +146,34 @@ export function knownIds(schedules: Schedule[]): Set<string> {
 /** For something already known: no lesson, one check in a month. */
 export function knownSchedule(item_id: string, direction: Schedule['direction'] = 'recognition', now = new Date()): Schedule {
   return { ...newSchedule(item_id, direction, now.toISOString()), id: item_id, stability: 30, difficulty: 5, last_review: now.toISOString(), reviews: 1, due_date: midnight(now, 30).toISOString() };
+}
+
+/** For a card in practice that turns out to be known. Its own id is kept, and one review more makes it win on every device. */
+export function markKnown(s: Schedule, now = new Date()): Schedule {
+  const { stability, difficulty, last_review, due_date } = knownSchedule(s.item_id, s.direction, now);
+  return { ...s, stability, difficulty, last_review, due_date, reviews: s.reviews + 1 };
+}
+
+/** Would one more miss make it three of the last five? Then asking again tomorrow is not enough help. */
+export function slipping(s: Schedule, attempts: Attempt[]): boolean {
+  const last = attempts.filter((a) => a.scheduled && a.schedule_id === s.id).sort((a, b) => a.at.localeCompare(b.at)).slice(-4);
+  return last.filter((a) => a.rating === 'again').length >= 2;
+}
+
+/** Missed, and put away for a month. What FSRS knows about it stays as it is. */
+export const setAside = (s: Schedule, now = new Date()): Schedule => ({ ...applyRating(s, 'again', now), due_date: midnight(now, 30).toISOString() });
+/** So little stability never gives an interval of more than a few days by itself. True until it is answered again. */
+export const isAside = (s: Schedule) => s.stability !== null && s.stability < KNOWN && !!s.last_review && new Date(s.due_date) > midnight(new Date(s.last_review), 7);
+
+/** Sentences said from memory on two different days, and right the last time. Counted from the log, so it can be asked about the past too. */
+export function sayable({ items, schedules, attempts }: { items: Item[]; schedules: Schedule[]; attempts: Attempt[] }, until = new Date()): number {
+  const have = new Set(items.map((i) => i.id));
+  const spoken = new Set(schedules.filter((s) => s.direction === 'production' && have.has(s.item_id)).map((s) => s.id));
+  const right = new Map<string, Set<string>>();
+  for (const a of [...attempts].sort((x, y) => x.at.localeCompare(y.at))) {
+    if (!a.scheduled || !spoken.has(a.schedule_id) || new Date(a.at) > until) continue;
+    if (a.rating === 'again') right.delete(a.schedule_id);
+    else right.set(a.schedule_id, (right.get(a.schedule_id) ?? new Set()).add(new Date(a.at).toDateString()));
+  }
+  return [...right.values()].filter((days) => days.size > 1).length;
 }

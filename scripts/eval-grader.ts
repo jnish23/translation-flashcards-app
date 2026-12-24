@@ -3,6 +3,7 @@
 //   npm run eval:grader -- claude-sonnet-5-6 another model
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { GRADER_VERSION, ratingFor } from '../src/grading.js';
+import { heardItems, taskFor } from '../src/heard.js';
 import { starterItems } from '../src/starter.js';
 import { PATTERNS, patternItems, requiredForm } from '../src/patterns.js';
 import type { Rating } from '../src/types.js';
@@ -14,14 +15,14 @@ const ORDER: Rating[] = ['again', 'hard', 'good'];
 
 const model = process.argv[2] ?? DEFAULT_MODEL;
 const cases: Case[] = JSON.parse(readFileSync('tests/grader/cases.json', 'utf8'));
-const items = new Map([...starterItems(), ...PATTERNS.flatMap((p) => patternItems(p))].map((i) => [i.id, i]));
+const items = new Map([...starterItems(), ...heardItems(() => ''), ...PATTERNS.flatMap((p) => patternItems(p))].map((i) => [i.id, i]));
 
 const run = async (c: Case) => {
   const item = items.get(`starter-${c.item}`) ?? items.get(c.item);
   if (!item) throw new Error(`${c.id} points at a missing starter: ${c.item}`);
   const started = Date.now();
   try {
-    const { grade: g, usage } = await grade({ ...item, reference: item.kanji, answer: c.answer, form: requiredForm(item), spoken: c.spoken ?? false }, model);
+    const { grade: g, usage } = await grade({ ...item, prompt: taskFor(item), reference: item.kanji, answer: c.answer, form: requiredForm(item), spoken: c.spoken ?? false }, model);
     const rating = ratingFor(g);
     const rank = ORDER.indexOf(rating);
     const verdict = c.allow.includes(rating) ? 'ok' : rank < Math.min(...c.allow.map((a) => ORDER.indexOf(a))) ? 'too strict' : 'too lenient';

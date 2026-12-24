@@ -5,11 +5,12 @@ import type { Collection } from './backup';
 import { AUDIENCE_LABEL, AUDIENCE_NOTE } from './grading';
 import { resolveTask } from './learning';
 import { JapaneseFeedback, OptionCard } from './LearningResults';
+import { newNote } from './notes';
 import { newSchedule } from './schedule';
 import { Situation } from './Situation';
 import type { Audience, InputMode, Item, LearningResult, TranslationOption } from './types';
 
-export function Learn({ data, notes, commit }: { data: Collection; notes: Item[]; commit: (records: Partial<Collection>) => Promise<boolean> }) {
+export function Learn({ data, notes, commit, onPractise }: { data: Collection; notes: Item[]; commit: (records: Partial<Collection>) => Promise<boolean>; onPractise: (ids: string[]) => void }) {
   const [phrase, setPhrase] = useState('');
   const [context, setContext] = useState('');
   const [audience, setAudience] = useState<Audience>('child');
@@ -23,12 +24,7 @@ export function Learn({ data, notes, commit }: { data: Collection; notes: Item[]
 
   /** Something I couldn't say: kept without Japanese, with no connection needed, until I look it up. */
   async function keepNote() {
-    const now = new Date().toISOString();
-    const note: Item = {
-      id: crypto.randomUUID(), prompt: phrase.trim(), context: context.trim(), audience, kanji: '', reading: '', romaji: '', register: '', nuance: '',
-      source: 'me', source_model: null, kind: null, pattern: null, verified_by: null, verified_at: null, created_at: now, updated_at: now, deleted: false,
-    };
-    if (await commit({ items: [note] })) { setPhrase(''); setContext(''); }
+    if (await commit({ items: [newNote(phrase, context, audience)] })) { setPhrase(''); setContext(''); }
   }
 
   async function submit(note?: Item) {
@@ -117,7 +113,7 @@ export function Learn({ data, notes, commit }: { data: Collection; notes: Item[]
         </div>
       </section>
 
-      <Situation commit={commit} />
+      <Situation commit={commit} onPractise={onPractise} />
 
       {notes.length > 0 && (
         <section className="notes" aria-label="Things I couldn't say">

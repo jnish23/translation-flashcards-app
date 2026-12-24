@@ -12,7 +12,9 @@ Brief: `japanese-app-prompt.md`. Architecture and rules: `CLAUDE.md`.
 
 **Second round, 2026-12-23** (on the preview): the learner found the grammar overwhelming and asked for up to ten improvements. See "Second round" below.
 
-**Third round, 2026-12-23** (built, not pushed), both asked for by the learner: a grammar form already known can be swapped for another, and kanji cards are typed and graded by the app.
+**Third round, 2026-12-23** (on the preview), both asked for by the learner: a grammar form already known can be swapped for another, and kanji cards are typed and graded by the app.
+
+**Fourth round, 2026-12-23** (built, not pushed): repairs before production, and improvements chosen after looking at what learners like and dislike about other apps. See "Fourth round".
 
 ## Decisions
 - 2026-12-22: Partial rebuild approved. Kept React, Vite, the PWA and Vercel. Replaced storage, scheduling and the browser-held API keys.
@@ -94,10 +96,16 @@ Notes on `gemini-transcribe-1`: 18 of 30 deliberate mistakes survived (60%). Non
 - Romaji conversion on a real phone keyboard. Android was only simulated.
 - All 40 starter sentences: reviewed by models only.
 
-## Before the first deployment
-- Export a card backup from the current app. Opening the new version copies the old cards into the new store; the originals stay in place.
-- Set `ANTHROPIC_API_KEY`, `APP_PASSCODE` and `DATABASE_URL` in Vercel.
-- API keys saved in the browser by the old version are still there, unused. Remove them once the server route works.
+## Production checklist
+The code is ready: a review on 2026-12-23 found nothing that loses or doubles data. These steps are left, in order:
+1. In the current production app, export a card backup. The new version copies the old cards into its own store and leaves the originals.
+2. In Vercel, for Production: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `APP_PASSCODE` (random, 20 characters or more) and `DATABASE_URL`. Delete `VITE_ANTHROPIC_API_KEY` if it is there: Vite publishes it.
+3. Set a monthly spending limit at Anthropic and at Google.
+4. Deploy, with the learner's approval.
+5. On the phone, open the app, wait a few seconds, close it fully and open it again. The old version has no update notice, so it shows itself once more.
+6. Sign in, press "Back up now" in Settings, and speak and grade one answer. This is the first time the SQL runs against the real Neon.
+7. Open the app on a second device and see the same cards.
+8. Revoke the API keys used by the old version. They are still in the phone's browser storage, unused.
 
 ## Known limits
 - If the same card is practised on two devices before they sync, the schedule with more reviews is kept, or the later one if equal. So an Again on one can be replaced by a later Good on the other. All attempts are kept.
@@ -107,9 +115,9 @@ Notes on `gemini-transcribe-1`: 18 of 30 deliberate mistakes survived (60%). Non
 
 ## Waiting for the learner
 To approve:
-- `npm run eval:grader` and `npm run eval:roleplay`: 124 and 6 calls to Claude, paid from the API credit.
-- Pushing the third round to the preview.
-- Production, after the checks under "Before the first deployment".
+- `npm run eval:grader` and `npm run eval:roleplay`: 133 and 6 calls to Claude, paid from the API credit.
+- Pushing the fourth round to the preview.
+- Production: see "Production checklist".
 
 To try on the phone, on the preview:
 1. Practice by voice: how long transcription takes, and any errors.
@@ -119,7 +127,9 @@ To try on the phone, on the preview:
 5. Study: a role-play by voice. Does the reply come fast enough, does it sound like a toddler or a parent, and is the review fair?
 6. Study, Kanji: mark the kanji you know, then try a few days of it. Are the three kinds of card clear, is typing both the meaning and the reading too much, how often is a right meaning marked wrong, and is 5 new a day right?
 
-Japanese for a person to check: 40 starter sentences, 100 drill sentences and their notes (`src/patterns.ts`), 6 role-play openers (`src/scenes.ts`), the readings and meanings in the kanji stories (`src/stories.ts`), and the message that asks someone to check (`askText` in `src/exportAnki.ts`).
+7. Fourth round: does the stopping point after 12 cards come at the right time? Are the cards you answer by ear clear with your phone's voice? Is hearing the answer by itself welcome, or unwelcome in public? Does telling something three times feel useful?
+
+Japanese for a person to check: 40 starter sentences, 20 lines to answer by ear (`src/heard.ts`), 100 drill sentences and 22 later ones with their notes (`src/patterns.ts`), 20 role-play openers and 6 talk questions (`src/scenes.ts`), the readings and meanings in the kanji stories (`src/stories.ts`), and the message that asks someone to check (`askText` in `src/exportAnki.ts`).
 
 ## Grammar path (2026-12-22, reworked 2026-12-23)
 - Practice opens with one form at most, chosen by the app. First the learner tries a sentence with it. Right: the form is known, there is no lesson, and it is checked in a month. "I know this already" does the same without trying. Either way another form is offered, as often as the learner likes: only a lesson ends the day's grammar. In Study, "I know this, show me another" swaps the suggestion on the spot. Otherwise: guess what a sentence means, see how it is built, change three words, say a new sentence. The other sentences follow over the next days and become review.
@@ -147,6 +157,31 @@ Also: "Hear it" in Translate and Phrases, minutes left in Practice, and sentence
 Dropped after review: sorting mistakes into categories (too little data), role-play scenes written by the learner, and hiding the form's name.
 Built all at once at the learner's request; the reviewer would have paused for a trial after the first few.
 
+## Fourth round (2026-12-23)
+Six agents researched other apps and audited this one. One independent AI reviewer argued the list over two rounds and agreed; a third was allowed and not needed. Two more checked the new Japanese (nine corrections, among them 十分, which a computer voice read as じゅうぶん), and others reviewed the code.
+
+What learners say about other apps, and what was done about it:
+- Piles of reviews make people quit (WaniKani forum). **A session now has a stopping point** after 12 cards, 8 on a day with a lesson. New cards are mixed in after every third review, so a short session still has some.
+- The same cards fail for weeks, with no help (WaniKani forum; Anki suspends them). **After three misses in five** the wrong part is named, and the card can be set aside for a month or removed.
+- People learn the sentence, not the grammar (Bunpro forum). **The form is no longer named** once a card is at 7 days of stability, any natural answer then counts, and each learned form brings one new sentence.
+- Understanding does not turn into speaking. **20 cards are answered by ear**, and after a miss the learner hears the right version and says it again from memory.
+- Talking to an AI feels aimless and lets mistakes pass (Hacker News). Role-play now has ten scenes with two openers each, "How do I say…?", and "Save the ones I got wrong".
+- Telling the same thing again in less time helped fluency in classroom studies. **"Tell it three times"**, Wednesdays and Saturdays: 30, 25, 20 seconds.
+- If-then plans help people act: the sentence for real life now says when to use it.
+
+Also: "Practise these" in Phrases and Translate, "Slower", a sentence for a person to check once a week, one line of progress counted from the log, a second try for missed kanji, and "I know this already" on new starter cards.
+
+Repairs: the first upload includes the old deck, a backup that has never worked is reported after a day, the app says when a new version is ready (checked with a production build), and Translate keeps its text when another tab is opened.
+
+Changed scheduling rules: while reviews fill the day, one new card is still added if it is the learner's own. The second try comes five cards later instead of at the end.
+
+Grader with replies to what was heard: the wording was tried on Haiku 5.5 through subagents, nine cases (`h01` to `h09`). First wording 7 of 9, after a change 9 of 9. One run each.
+
+Held for later: hands-free listening, and refreshers with more words. Dropped: variations written by a model at practice time (unchecked Japanese), building sentences up in pieces, tags.
+Limits of the research: mostly small studies, and forum posts by people who had a reason to write. Reddit could not be read.
+
+Known limits: "Said for real" is counted on one device only. The stopping point counts from when the app was opened.
+
 ## Android
 - Use the installed web app: Chrome on Android installs it as a real app, and it uses the same address and sync as the website.
 - If a Play Store listing or an APK is wanted later, wrap the same site in a Trusted Web Activity. The Capacitor wrapper in `android/` is the poorer route: separate storage, no route to `/api`, no speech voice in its WebView. It only pays off for a widget or reminders that work offline.
@@ -158,7 +193,7 @@ Built all at once at the learner's request; the reviewer would have paused for a
 - Typed meanings (2026-12-23): radicals need their name, kanji and words a meaning and a reading. Accepted: the meaning shown, the learner's own wording, every meaning in the dictionaries (`src/data/meanings.json`), and a short list in `ACCEPT` (`src/stories.ts`). One letter off (two in words of six or more) counts as a likely slip and gives one more try. Short words are close to many others, so a wrong word sometimes gets a second try too.
 - Grading is Good or Again, never Hard. Right goes on to the next card; wrong first shows the answer. "Back" reopens the last card, where the grade can be changed. The change is added to the log as an unscheduled attempt, and the schedule is worked out again from before the answer.
 - Typed readings: a word needs its own reading (or another the dictionary gives); a kanji accepts any one of its readings; a radical has none. Checked on the device, so it is free and works offline. In a study of 81 first-year students (Aoyama, abstract only), those who learned meaning and pronunciation kept the meaning better than those who learned the meaning alone.
-- With every drill added there are 172 radicals, 242 kanji and 352 words. Names and stories were written by an AI model and reviewed by a second one, which also found six words taught with the wrong one of several readings (本 as もと). A test now refuses a listed word whose reading is unclear. No person has checked them. WaniKani and Heisig were only compared from memory.
+- With every built-in sentence there are 174 radicals, 262 kanji and 379 words. Names and stories were written by an AI model and reviewed by a second one, which also found six words taught with the wrong one of several readings (本 as もと). A test now refuses a listed word whose reading is unclear. No person has checked them. WaniKani and Heisig were only compared from memory.
 - Any other everyday kanji in a phrase works too, with KanjiVG's own parts, but starts without a story. The learner can write one.
 - It has its own allowance, 25 reviews and 5 new a day, so it never takes room from speaking. In a simulation with 9 in 10 right and 70% of the kanji already known, everything is met in about 5 months, at about 21 cards a day.
 

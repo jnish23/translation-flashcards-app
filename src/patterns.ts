@@ -1,7 +1,7 @@
 import { toRomaji } from 'wanakana';
 import type { Collection } from './backup.js';
 import { hiragana } from './grading.js';
-import { buildQueue, dueReviews, knownIds, knownSchedule, newSchedule } from './schedule.js';
+import { buildQueue, dueReviews, isAside, knownIds, knownSchedule, newSchedule } from './schedule.js';
 import type { Audience, Item, Schedule } from './types.js';
 
 /** One word to change into the form. `also` holds other right answers, in kana. */
@@ -440,6 +440,35 @@ export const PATTERNS: Pattern[] = [
   },
 ];
 
+/**
+ * One more sentence for each form, for when it has been learned. It is an ordinary card and names no form, so the learner
+ * has to choose the grammar, as in real life. Any natural answer counts. Written by an AI model, unverified.
+ */
+const FRESH: Record<string, Example> = {
+  naide: ['child', 'Drawing with crayons', "Don't draw on the wall.", '壁にかかないでね。', 'かべにかかないでね。'],
+  temoii: ['stranger', 'At a busy play cafe, by an empty chair', 'Is it okay if I sit here?', 'ここに座ってもいいですか？', 'ここにすわってもいいですか？'],
+  chadame: ['child', 'In the shop, with a snack you have not paid for', "You mustn't open it yet.", 'まだ開けちゃだめだよ。', 'まだあけちゃだめだよ。'],
+  you: ['child', 'A quiet afternoon at home', "Let's call Grandma.", 'おばあちゃんに電話しよう。', 'おばあちゃんにでんわしよう。'],
+  tekara: ['child', 'Your child wants ice cream before dinner', "Let's have ice cream after we eat dinner.", 'ごはん食べてから、アイス食べようね。', 'ごはんたべてから、アイスたべようね。'],
+  tara: ['child', 'Before a nap', "When you wake up, let's go to the park.", '起きたら、公園行こうね。', 'おきたら、こうえんいこうね。'],
+  nakya: ['child', 'Your child is still playing at bedtime', "It's nine already. We have to go to sleep.", 'もう九時だよ。寝なきゃね。', 'もうくじだよ。ねなきゃね。'],
+  temiru: ['child', 'In a shoe shop', 'Try these shoes on.', 'この靴、はいてみて。', 'このくつ、はいてみて。'],
+  tekureru: ['child', 'Tidying up together', 'Can you put this in the bin for me?', 'これ、ゴミ箱に捨ててくれる？', 'これ、ゴミばこにすててくれる？'],
+  chau: ['child', 'At the table: a cup has tipped over', 'Oh, the milk got spilled.', 'あ、牛乳こぼれちゃったね。', 'あ、ぎゅうにゅうこぼれちゃったね。'],
+  sugiru: ['friend', 'The morning after a party', 'I drank too much yesterday.', '昨日、飲みすぎちゃった。', 'きのう、のみすぎちゃった。'],
+  sou: ['child', 'Reading a picture book about a bear', 'The bear looks happy.', 'くまさん、うれしそうだね。', 'くまさん、うれしそうだね。'],
+  eru: ['friend', 'Choosing a restaurant', 'Can you eat spicy food?', '辛いもの、食べられる？', 'からいもの、たべられる？'],
+  younaru: ['friend', 'Talking about your kids', 'My kid can say "thank you" now.', 'うちの子、「ありがとう」って言えるようになったよ。', 'うちのこ、「ありがとう」っていえるようになったよ。'],
+  takoto: ['friend', 'Planning a trip to a farm', 'Have you ever ridden a horse?', '馬に乗ったことある？', 'うまにのったことある？'],
+  houga: ['friend', 'Your friend has had a cough for two weeks', 'You should go to the doctor.', '病院に行ったほうがいいよ。', 'びょういんにいったほうがいいよ。'],
+  teoku: ['friend', 'A friend is coming over', "I'll tidy the room before you come.", '来る前に、部屋片付けとくね。', 'くるまえに、へやかたづけとくね。'],
+  nagara: ['friend', 'Talking about how you study', 'I always study while listening to music.', 'いつも音楽聞きながら勉強してるよ。', 'いつもおんがくききながらべんきょうしてるよ。'],
+  mitai: ['child', 'A dog in the park is wagging its tail', 'It looks like the doggy wants to play.', 'わんわん、遊びたいみたいだね。', 'わんわん、あそびたいみたいだね。'],
+  ba: ['friend', 'You are invited to a barbecue', 'What should I bring?', '何持って行けばいい？', 'なにもっていけばいい？'],
+  noni: ['friend', 'On a tired morning', "Even though I slept a lot, I'm still sleepy.", 'いっぱい寝たのに、まだ眠い。', 'いっぱいねたのに、まだねむい。'],
+  saseru: ['friend', 'Visiting a friend who has a new baby', 'Let me hold the baby.', '赤ちゃん、抱っこさせて。', 'あかちゃん、だっこさせて。'],
+};
+
 export const patternOf = (item: Pick<Item, 'pattern'>) => PATTERNS.find((p) => p.id === item.pattern);
 
 /** What the grader must see in the answer. Tone drills accept any wording that suits the listener. */
@@ -503,9 +532,10 @@ export function knownForm(pattern: Pattern, data: Pick<Collection, 'items' | 'sc
 export function progressOf(pattern: Pattern, { items, schedules }: Pick<Collection, 'items' | 'schedules'>) {
   const known = knownIds(schedules);
   const saved = items.filter((i) => i.pattern === pattern.id);
-  const kept = saved.filter((i) => !i.deleted);
+  const aside = new Set(schedules.filter((s) => isAside(s)).map((s) => s.item_id)); // must not hold the form back for a month
+  const kept = saved.filter((i) => !i.deleted && !aside.has(i.id));
   const remembered = kept.filter((i) => known.has(i.id)).length;
-  // Deleting every sentence also counts as finished with it, so the path does not get stuck.
+  // Deleting or setting aside every sentence also counts as finished with it, so the path does not get stuck.
   const state = !saved.length ? 'new' : remembered * 2 > kept.length || !kept.length ? 'done' : 'learning';
   return { state, remembered, total: kept.length } as const;
 }
@@ -521,7 +551,7 @@ const MAX_LEARNING = 3; // forms at once
 const MAX_DUE = 14; // reviews in the day, done or waiting. Both were chosen by simulation: see PROGRESS.md
 
 /** Has there been a lesson today? One sentence of a form saved = already known; more = a lesson. */
-function taughtToday(items: Item[], now: Date) {
+export function taughtToday(items: Item[], now = new Date()) {
   const today = items.filter((i) => i.pattern && new Date(i.created_at).toDateString() === now.toDateString());
   return today.length > new Set(today.map((i) => i.pattern)).size;
 }
@@ -550,8 +580,8 @@ export function formForToday(data: Collection, now = new Date()): Pattern | null
   return added.schedules.every((s) => new Date(s.due_date) > now || queue.has(s.id)) ? form : null;
 }
 
-/** On a day without a new form: one whose latest answer was a miss in the last couple of days, to build again. */
-export function formToRefresh({ items, attempts }: Collection, now = new Date()): Pattern | null {
+/** On a day without a new form: one whose latest answer was a miss in the last couple of days, to build again. `recent` had their turn this week. */
+export function formToRefresh({ items, attempts }: Collection, now = new Date(), recent: string[] = []): Pattern | null {
   if (taughtToday(items, now)) return null;
   const of = new Map(items.filter((i) => i.pattern && !i.deleted).map((i) => [i.id, i.pattern]));
   const seen = new Set<string | null>();
@@ -561,7 +591,30 @@ export function formToRefresh({ items, attempts }: Collection, now = new Date())
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const pattern = PATTERNS.find((p) => p.id === id);
-    if (a.rating === 'again' && pattern?.make && new Date(a.at).toDateString() !== now.toDateString()) return pattern;
+    if (a.rating === 'again' && pattern?.make && !recent.includes(id) && new Date(a.at).toDateString() !== now.toDateString()) return pattern;
   }
   return null;
 }
+
+/** A form learned some time ago is no longer named on its cards. The one card of a form marked as known still names it: that is what it checks. */
+export function cueFades(item: Item, stability: number | null, items: Item[]): boolean {
+  return !!requiredForm(item) && (stability ?? 0) >= 7 && items.filter((i) => i.pattern === item.pattern).length > 1;
+}
+
+/** The next new sentence for a form that has been learned, from tomorrow on. One at a time, and never again once deleted. */
+export function freshSentence(data: Pick<Collection, 'items' | 'schedules'>, now = new Date()): { items: Item[]; schedules: Schedule[] } | null {
+  const have = new Map(data.items.map((i) => [i.id, i]));
+  if (data.schedules.some((s) => s.item_id.startsWith('fresh-') && !s.last_review && have.get(s.item_id)?.deleted === false)) return null;
+  const pattern = PATH.find((p) => {
+    const { state, remembered } = progressOf(p, data);
+    return FRESH[p.id] && state === 'done' && remembered > 0 && !have.has(`fresh-${p.id}`);
+  });
+  if (!pattern) return null;
+  const item = freshItems(now.getTime()).find((i) => i.id === `fresh-${pattern.id}`)!;
+  const tomorrow = new Date(now);
+  tomorrow.setHours(24, 0, 0, 0);
+  return { items: [item], schedules: [{ ...newSchedule(item.id, 'production', now.toISOString()), due_date: tomorrow.toISOString() }] };
+}
+
+export const freshItems = (now = Date.now()): Item[] => PATTERNS.filter((p) => FRESH[p.id])
+  .map((p) => ({ ...patternItems({ ...p, examples: [FRESH[p.id]] }, now)[0], id: `fresh-${p.id}`, pattern: null }));

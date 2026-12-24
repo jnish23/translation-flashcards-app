@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { Collection } from './backup';
-import { askText, exportToAnki } from './exportAnki';
+import { askText, exportToAnki, soonest } from './exportAnki';
 import { AUDIENCE_LABEL } from './grading';
+import { HEARD } from './heard';
 import { shareText } from './native';
 import { HearIt, VerifiedBadge } from './Card';
 import { toRomaji } from 'wanakana';
@@ -12,8 +13,11 @@ const ASK_AT_ONCE = 15; // few enough that someone will really read them
 // Full-width and half-width forms, and letter case, should not stop a search from matching.
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase();
 
-export function Phrases({ data, commit }: {
+const PRACTISE_AT_ONCE = 10;
+
+export function Phrases({ data, commit, onPractise }: {
   data: Collection;
+  onPractise: (ids: string[]) => void;
   commit: (records: Partial<Collection>) => Promise<boolean>;
 }) {
   const [query, setQuery] = useState('');
@@ -25,10 +29,8 @@ export function Phrases({ data, commit }: {
     })
     .sort((a, b) => Number(a.source === 'starter') - Number(b.source === 'starter') || b.created_at.localeCompare(a.created_at));
 
-  // The ones about to be said come first: those in learning now, then the learner's own, then the rest.
-  const due = new Map(data.schedules.map((s) => [s.item_id, s]));
-  const soon = (i: Item) => `${due.get(i.id)?.last_review ? 0 : i.source === 'starter' ? 2 : 1} ${due.get(i.id)?.due_date ?? '9'}`;
-  const unverified = visible.filter((i) => !i.verified_by).sort((a, b) => soon(a).localeCompare(soon(b))).slice(0, ASK_AT_ONCE);
+  const unverified = soonest({ ...data, items: visible }).slice(0, ASK_AT_ONCE);
+  const some = visible.slice(0, PRACTISE_AT_ONCE);
 
   const change = (item: Item, fields: Partial<Item>) => void commit({ items: [{ ...item, ...fields, updated_at: new Date().toISOString() }] });
 
@@ -46,6 +48,7 @@ export function Phrases({ data, commit }: {
       </div>
       <div className="deck-header">
         <p className="deck-count">{words.length ? `${visible.length} of ${data.items.length}` : data.items.length} phrases</p>
+        {words.length > 0 && some.length > 0 && <button className="translate-btn" onClick={() => onPractise(some.map((i) => i.id))}>Practise {some.length === visible.length ? 'these' : 'the first'} {some.length}</button>}
         <button className="export-btn" onClick={() => void exportToAnki(data).catch((e: unknown) => alert(e instanceof Error ? e.message : String(e)))}>Export to Anki</button>
         {unverified.length > 0 && <button className="export-btn" onClick={() => void shareText(askText(unverified)).catch((e: unknown) => alert(e instanceof Error ? e.message : String(e)))}>Ask someone to check {unverified.length}</button>}
       </div>
@@ -62,6 +65,7 @@ export function Phrases({ data, commit }: {
               <p lang="ja">{item.reading}</p>
               <HearIt text={item.kanji} />
               <p>{item.nuance}</p>
+              {HEARD.has(item.id) && <p>When you hear: <span lang="ja">{HEARD.get(item.id)!.japanese}</span></p>}
               {item.context && <p className="review-card__context">{item.context}</p>}
               <p className="review-card__context">{item.source === 'me' ? 'Edited by you' : `${item.pattern ? 'Drill' : item.source === 'starter' ? 'Starter set' : 'Saved by you'}, written by ${item.source_model ?? 'an AI model (not recorded)'}`}</p>
               <EditJapanese key={item.updated_at} item={item} onSave={(kanji, reading) => change(item, { kanji, reading, romaji: toRomaji(reading), source: 'me', source_model: null, verified_by: null, verified_at: null })} />
@@ -72,6 +76,7 @@ export function Phrases({ data, commit }: {
                 </select>
               </label>
               <div className="phrase__actions">
+                <button className="export-btn" onClick={() => onPractise([item.id])}>Practise this now</button>
                 <button className="export-btn" onClick={() => toggleVerified(item)}>{item.verified_by ? 'Remove the check' : 'Someone checked this'}</button>
                 <button className="settings-remove-btn" onClick={() => { if (window.confirm(`Delete “${item.prompt}”? This cannot be undone.`)) change(item, { deleted: true }); }}>Delete</button>
               </div>

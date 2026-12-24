@@ -1,5 +1,5 @@
 import { AUDIENCE_NOTE, GRADE_SCHEMA, JUDGING } from '../src/grading.js';
-import { MAX_TURNS, type Reply, type Scene, SCENES, type Turn } from '../src/scenes.js';
+import { MAX_TURNS, type Reply, type Scene, SCENES, TALKS, type Turn } from '../src/scenes.js';
 import type { RoleplayReview, TurnReview } from '../src/types.js';
 import { HttpError } from './auth.js';
 import { askClaude } from './claude.js';
@@ -47,7 +47,7 @@ const REVIEW_SCHEMA = object({
 });
 
 function conversation(body: Record<string, unknown>): { scene: Scene; turns: Turn[] } {
-  const scene = SCENES.find((s) => s.id === body.scene);
+  const scene = [...SCENES, ...TALKS].find((s) => s.id === body.scene);
   if (!scene) throw new HttpError(400, 'Unknown scene.');
   if (!Array.isArray(body.turns) || body.turns.length > MAX_TURNS * 2 + 1) throw new HttpError(400, 'The conversation is missing or too long.');
   const turns = body.turns.map((t: Record<string, unknown> | null): Turn => {

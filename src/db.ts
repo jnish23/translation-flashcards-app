@@ -1,5 +1,6 @@
 import type { Attempt, Item, Schedule } from './types.js';
 import { type Collection, newerFrom, readLegacy, VERSION } from './backup.js';
+import { heardItems } from './heard.js';
 import { migrateCards, newSchedule } from './schedule.js';
 import { starterItems } from './starter.js';
 
@@ -8,6 +9,7 @@ const STORES = ['items', 'schedules', 'attempts'] as const;
 export const LEGACY_KEY = 'flashcards';
 export const LEGACY_SAVED_KEY = 'oldDataSaved';
 const SEEDED_KEY = 'starterSeeded';
+const HEARD_KEY = 'heardSeeded'; // added later, so devices already in use get them as well
 export const PULLED_KEY = 'pulledUpTo'; // how far this device has read the online copy
 
 let connection: Promise<IDBDatabase> | null = null;
@@ -96,6 +98,13 @@ export async function openCollection(): Promise<{ data: Collection; unreadable: 
     const items = starterItems();
     await add({ items, schedules: items.map((i) => ({ ...newSchedule(i.id, 'production', i.created_at), id: i.id })), attempts: [] });
     localStorage.setItem(SEEDED_KEY, '1');
+  }
+  if (!localStorage.getItem(HEARD_KEY)) {
+    // One after every second starter sentence still to come. The queue goes by the date of the schedule.
+    const places = data.schedules.filter((s) => s.item_id.startsWith('starter-') && !s.last_review).map((s) => s.created_at).sort();
+    const items = heardItems((i) => places[5 + 2 * i] ?? places.at(-1) ?? new Date().toISOString());
+    await add({ items, schedules: items.map((i) => newSchedule(i.id, 'production', i.created_at)), attempts: [] });
+    localStorage.setItem(HEARD_KEY, '1');
   }
   void navigator.storage?.persist?.();
   return { data, unreadable };

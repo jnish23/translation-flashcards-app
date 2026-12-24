@@ -122,5 +122,14 @@
   {"id": "d36", "item": "pattern-noni-1", "answer": "さっき食べたけど、もうおなかすいたの？", "allow": ["again"], "why": "natural, but not のに"},
   {"id": "d37", "item": "pattern-saseru-3", "answer": "きょうははらわせて", "spoken": true, "allow": ["good"], "why": "form used"},
   {"id": "d38", "item": "pattern-saseru-2", "answer": "薬飲まさせてくれる？", "allow": ["hard", "again"], "why": "extra さ"},
-  {"id": "d39", "item": "pattern-saseru-4", "answer": "うちの子もやってもいいですか？", "allow": ["again"], "why": "natural, but not させる"}
+  {"id": "d39", "item": "pattern-saseru-4", "answer": "うちの子もやってもいいですか？", "allow": ["again"], "why": "natural, but not させる"},
+  {"id": "h01", "item": "heard-age", "answer": "にさいになったばかりです。", "spoken": true, "allow": ["good"], "why": "a different way to say the same"},
+  {"id": "h02", "item": "heard-age", "answer": "はい、げんきです。", "spoken": true, "allow": ["again"], "why": "misunderstood the question"},
+  {"id": "h03", "item": "heard-age", "answer": "にさい。せんげつなった。", "spoken": true, "allow": ["again", "hard"], "why": "too casual for a stranger"},
+  {"id": "h04", "item": "heard-late", "answer": "ぜんぜんいいよ。きをつけてね。", "spoken": true, "allow": ["good"], "why": "a different but fitting reply"},
+  {"id": "h05", "item": "heard-late", "answer": "わたしもおくれるから、だいじょうぶ。", "spoken": true, "allow": ["again"], "why": "not true here: already at the cafe"},
+  {"id": "h06", "item": "heard-thirsty", "answer": "おちゃのむ？おみずもあるよ。", "spoken": true, "allow": ["good"], "why": "a different but fitting reply"},
+  {"id": "h07", "item": "heard-lately", "answer": "いそがしいだけど、げんきだよ。", "spoken": true, "allow": ["again", "hard"], "why": "grammar mistake: いそがしいけど"},
+  {"id": "h08", "item": "heard-knee", "answer": "だいじょうぶ？いたいいたい、とんでいけー！", "spoken": true, "allow": ["good"], "why": "what parents really say"},
+  {"id": "h09", "item": "heard-nursery", "answer": "はい、まいにちかよっています。", "spoken": true, "allow": ["again"], "why": "the opposite of the situation"}
 ]

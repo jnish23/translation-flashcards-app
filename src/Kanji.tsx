@@ -3,7 +3,7 @@ import { Volume2 } from 'lucide-react';
 import type { Collection } from './backup';
 import { type Dictionary, loadDictionary, meaningFits, nextLessons, readingFits, type Subject, subjectsFrom } from './subjects';
 import { romajiToKana, typedKana } from './romaji';
-import { applyRating, buildQueue, knownIds, knownSchedule, newSchedule } from './schedule';
+import { applyRating, buildQueue, knownIds, knownSchedule, midnight, newSchedule } from './schedule';
 import { say } from './speech';
 import type { Item, Rating, Schedule } from './types';
 import { focusNew } from './useAnswer';
@@ -19,7 +19,7 @@ const KIND: Record<Kind, [name: string, what: string]> = {
 const ASK_MEANING: Record<Kind, string> = { part: 'What is this radical called?', kanji: 'What does this kanji mean?', word: 'What does this word mean?' };
 
 /** The card answered last, so that its grade can be looked at again and changed. */
-interface Answered { item: Item; before: Schedule; at: Date; meaning: string; reading: string; missed: string; graded: Rating; rating: Rating }
+interface Answered { item: Item; before: Schedule; at: Date; meaning: string; reading: string; missed: string; graded: Rating; rating: Rating; again?: boolean } // again: the second try of the day, which is only practice
 
 const HOW = <p className="input-hint"><strong>Radicals</strong> are the pieces, <strong>kanji</strong> are built from them, and <strong>vocabulary</strong> is the words that use those kanji. Each one unlocks once you have remembered its pieces on a later day. Kanji from your own phrases come first, then other everyday ones, starting with those that are the most useful for the least work. The names and stories were written by an AI model: they are memory pictures, not real history, and you can change them. You type each answer in English, and how it is said in romaji or kana. It is graded for you, and a likely typing slip gets a second try.</p>;
 
@@ -39,15 +39,22 @@ export function Kanji({ cards, study, commit }: { cards: Item[]; study: Collecti
   const due = queue.filter((s) => s.last_review);
   const lessons = nextLessons(subjects, study);
   const fresh = queue.filter((s) => !s.last_review);
-  const quiz = due[0] ?? (lessons.length ? undefined : fresh[0]);
+  // Missed today and not asked again yet. Last, so that something else has come in between if possible.
+  const now = midnight(new Date()).getTime();
+  const missed = study.schedules.filter((s) => {
+    const today = study.attempts.filter((a) => a.schedule_id === s.id && Date.parse(a.at) >= now);
+    return today.length === 1 && today[0].rating === 'again' && study.items.some((i) => i.id === s.item_id);
+  });
+  const quiz = due[0] ?? (lessons.length ? undefined : fresh[0] ?? missed[0]);
+  const secondTry = !!quiz && quiz === missed[0];
   const firstTime = !study.schedules.length;
   const known = <Known subjects={subjects} study={study} commit={commit} />;
   const item = quiz && study.items.find((i) => i.id === quiz.item_id);
 
-  const left = due.length + lessons.length * 2 + fresh.length;
+  const left = due.length + lessons.length * 2 + fresh.length + missed.length;
 
-  const record = (a: Answered, scheduled: boolean, schedule: Schedule) => commit({
-    schedules: [schedule],
+  const record = (a: Answered, scheduled: boolean, schedule?: Schedule) => commit({
+    ...(schedule && { schedules: [schedule] }),
     attempts: [{ id: crypto.randomUUID(), schedule_id: a.before.id, item_id: a.item.id, at: new Date().toISOString(), answer: [a.meaning, a.reading].filter(Boolean).join(' / '), heard: null, grade: null, suggested: a.graded, rating: a.rating, disputed: a.rating !== a.graded, scheduled, was_new: !a.before.last_review }],
   });
 
@@ -55,7 +62,7 @@ export function Kanji({ cards, study, commit }: { cards: Item[]; study: Collecti
   async function answered(a: Answered) {
     setLast(a);
     setLooking(a.rating === 'again');
-    const saved = await record(a, true, applyRating(a.before, a.rating, a.at));
+    const saved = await (a.again ? record(a, false) : record(a, true, applyRating(a.before, a.rating, a.at)));
     if (!saved) { setLast(last); setLooking(false); }
     return saved;
   }
@@ -85,7 +92,7 @@ export function Kanji({ cards, study, commit }: { cards: Item[]; study: Collecti
         </div>
       )}
       {firstTime && <>{HOW}{known}</>}
-      {quiz && item ? <Quiz key={quiz.id} item={item} schedule={quiz} left={left} subject={subjects.find((s) => s.item.id === item.id)} onAnswer={answered} />
+      {quiz && item ? <Quiz key={`${quiz.id} ${secondTry}`} item={item} schedule={quiz} left={left} again={secondTry} subject={subjects.find((s) => s.item.id === item.id)} onAnswer={answered} />
         : lessons[0] ? <Lesson key={lessons[0].item.id} subject={lessons[0]} left={lessons.length} subjects={subjects} study={study} commit={commit} />
         : <div className="review-empty"><div className="review-empty__icon" aria-hidden="true">✓</div><h2>Nothing more today</h2><p>New ones unlock as you remember these.</p></div>}
       {!firstTime && known}
@@ -124,7 +131,7 @@ function Lesson({ subject, left, subjects, study, commit }: { subject: Subject; 
   );
 }
 
-function Quiz({ item, schedule, subject, left, onAnswer }: { item: Item; schedule: Schedule; subject?: Subject; left: number; onAnswer: (a: Answered) => Promise<boolean> }) {
+function Quiz({ item, schedule, subject, left, again, onAnswer }: { item: Item; schedule: Schedule; subject?: Subject; left: number; again: boolean; onAnswer: (a: Answered) => Promise<boolean> }) {
   const [meaning, setMeaning] = useState('');
   const [reading, setReading] = useState('');
   const [slip, setSlip] = useState<'' | 'meaning' | 'reading'>(''); // what looked like a typing slip
@@ -136,7 +143,7 @@ function Quiz({ item, schedule, subject, left, onAnswer }: { item: Item; schedul
 
   async function grade(rating: Rating, said = reading, missed = '') {
     setSaving(true);
-    if (!await onAnswer({ item, before: schedule, at: new Date(), meaning: meaning.trim(), reading: said, missed, graded: rating, rating })) setSaving(false);
+    if (!await onAnswer({ item, before: schedule, at: new Date(), meaning: meaning.trim(), reading: said, missed, graded: rating, rating, again })) setSaving(false);
   }
 
   function check(e: FormEvent) {
@@ -157,6 +164,7 @@ function Quiz({ item, schedule, subject, left, onAnswer }: { item: Item; schedul
   return (
     <div className="review-card kanji-card">
       <KindBanner kind={item.kind!} count={`${left} left`} />
+      {again && <p className="input-hint">Second try</p>}
       <p className="kanji-card__glyph" lang="ja">{item.kanji}</p>
       <form className="answer-form" noValidate onSubmit={check}>
         <label className="input-label">{ASK_MEANING[item.kind!]}
@@ -186,7 +194,7 @@ function Answer({ last, item, left, subject, subjects, study, commit, onNext, on
       <h2 ref={focusNew} tabIndex={-1}>{item.prompt}</h2>
       <p className={`verdict verdict--${last.rating}`}>{good ? 'Marked right.' : last.missed ? `Wrong ${last.missed}.` : 'Marked wrong.'} {last.meaning || last.reading ? <>You typed: {last.meaning} <span lang="ja">{last.reading}</span></> : 'You did not know it.'}</p>
       <button className="translate-btn" disabled={saving} onClick={onNext}>Next</button>
-      <button className="show-answer-btn" disabled={saving} onClick={() => { setSaving(true); void onRegrade(good ? 'again' : 'good').finally(() => setSaving(false)); }}>{good ? 'Mark it wrong instead' : 'I was right, mark it right'}</button>
+      {!last.again && <button className="show-answer-btn" disabled={saving} onClick={() => { setSaving(true); void onRegrade(good ? 'again' : 'good').finally(() => setSaving(false)); }}>{good ? 'Mark it wrong instead' : 'I was right, mark it right'}</button>}
       <Details item={item} subject={subject} subjects={subjects} study={study} />
       <EditStory item={item} onSave={(next) => void commit({ items: [next] })} />
     </div>

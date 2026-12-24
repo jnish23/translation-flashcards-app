@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { PATTERNS, patternItems } from '../src/patterns';
+import { heardItems } from '../src/heard';
+import { freshItems, PATTERNS, patternItems } from '../src/patterns';
 import { applyRating, knownIds, knownSchedule, newSchedule } from '../src/schedule';
 import { starterItems } from '../src/starter';
 import { KANJI, PARTS, USES } from '../src/stories';
@@ -24,7 +25,7 @@ test('words are found in their conjugated forms, only when the reading agrees', 
   assert.deepEqual(words('食べる', 'まったくちがう'), []); // a reading that does not match says nothing
 });
 
-const everything = [...starterItems(), ...PATTERNS.flatMap(patternItems)];
+const everything = [...starterItems(), ...heardItems(() => ''), ...freshItems(), ...PATTERNS.flatMap(patternItems)];
 
 test('every built-in kanji has a story, every part a name, and nothing comes before what it needs', () => {
   const subjects = subjectsFrom(everything, dict);
@@ -63,7 +64,7 @@ test('parts unlock a kanji, and the kanji its word, once remembered on a later d
 });
 
 test('a kanji marked as known skips its parts, and is checked in a month', () => {
-  const s = knownSchedule('kanji-待', now);
+  const s = knownSchedule('kanji-待', 'recognition', now);
   assert.ok(knownIds([s]).has('kanji-待'));
   assert.deepEqual(ids(nextLessons(subjects, { schedules: [s], attempts: [] }, now)), [subjects.at(-1)!.item.id]);
   assert.deepEqual(nextLessons(subjects, { schedules: [s], attempts: [] }, later(31)), []); // due by then, so reviews first

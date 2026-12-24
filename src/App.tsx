@@ -6,12 +6,12 @@ import { LEGACY_KEY, LEGACY_SAVED_KEY, load, merge, openCollection, save } from 
 import { Learn } from './Learn';
 import { exportFile, installAndroidBack } from './native';
 import { Phrases } from './Phrases';
-import type { Pattern } from './patterns';
+import { type Pattern, taughtToday } from './patterns';
 import { Practice } from './Practice';
-import { type Scene, SCENES } from './scenes';
+import { begin, isTalk, type Scene, SCENES, talkFor } from './scenes';
 import { buildQueue } from './schedule';
 import { Settings } from './Settings';
-import { say } from './speech';
+import { canRecord, say } from './speech';
 import { type Section, Study } from './Study';
 import './App.css';
 
@@ -37,6 +37,7 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
   const [scene, setScene] = useState<Scene | null>(null);
   const [asked, setAsked] = useState<Pattern | null>(null); // a grammar form chosen in Study, for Practice to teach
   const [skipped, setSkipped] = useState<Pattern | null>(null); // a form marked as known in Study, for Practice not to open with
+  const [picked, setPicked] = useState<{ ids: string[] } | null>(null); // phrases to practise now
   const [restores, setRestores] = useState(0); // a restore starts a new practice session
 
   /** Saves first, then shows. Returns false, with a message on screen, if the device refused. */
@@ -124,12 +125,16 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
   if (!badge.practice) badge.study = kanjiWaiting; // speaking comes first, so kanji only asks once that is done
 
   // One thing to do next. A day with new grammar has had enough new talking, so it offers the kanji.
-  const today = new Date().toDateString();
-  const taught = live.items.some((i) => i.pattern && new Date(i.created_at).toDateString() === today);
+  const startKanji = !study.schedules.length;
   const sceneToday = SCENES[Math.floor(Date.now() / 86_400_000) % SCENES.length];
-  const next = taught
-    ? (kanjiWaiting ? { label: `Kanji: ${kanjiWaiting} waiting`, go: () => { setSection('kanji'); setView('study'); } } : null)
-    : { label: `A short talk: ${(scene ?? sceneToday).title}`, go: () => { setSection('talk'); if (!scene) { say(sceneToday.opener.japanese); setScene(sceneToday); } setView('study'); } };
+  const talk = canRecord ? talkFor() : null;
+  const speak = scene ?? talk ?? sceneToday;
+  const next = !taughtToday(all.items)
+    ? { label: `${isTalk(speak) ? 'Tell it three times' : 'A short talk'}: ${speak.title}`, go: () => { setSection('talk'); if (!scene) start(speak); setView('study'); } }
+    : kanjiWaiting || startKanji ? { label: startKanji ? 'Start the kanji section' : `Kanji: ${kanjiWaiting} waiting`, go: () => { setSection('kanji'); setView('study'); } } : null;
+  /** From here or from Study: said aloud at once, and it begins the same way everywhere. */
+  const start = (chosen: Scene | null) => { const begun = chosen && begin(chosen); if (begun) say(begun.opener.japanese); setScene(begun); };
+  const practise = (ids: string[]) => { setAsked(null); setPicked({ ids }); setView('practice'); };
 
   return (
     <div className="app">
@@ -167,10 +172,10 @@ export default function App({ opened }: { opened: Awaited<ReturnType<typeof open
           </div>
         )}
         {/* These three stay mounted, so looking something up, or signing in, does not lose an answer or a conversation. */}
-        <div hidden={view !== 'practice'}><Practice key={restores} data={live} all={all} commit={commit} pulls={pulls} asked={asked} onAsked={() => setAsked(null)} skipped={skipped} onFinished={() => void backUp()} next={next} /></div>
-        <div hidden={view !== 'study'}><Study data={data} live={live} study={study} commit={commit} section={section} onSection={setSection} scene={scene} onScene={setScene} onKnown={setSkipped} onTeach={(p) => { setAsked(p); setView('practice'); }} /></div>
-        <div hidden={view !== 'translate'}><Learn data={live} notes={notes} commit={commit} /></div>
-        {view === 'phrases' && <Phrases data={{ ...live, items: live.items.filter((i) => i.kanji) }} commit={commit} />}
+        <div hidden={view !== 'practice'}><Practice key={restores} data={live} all={all} commit={commit} pulls={pulls} asked={asked} onAsked={() => setAsked(null)} skipped={skipped} picked={picked} onFinished={() => void backUp()} next={next} /></div>
+        <div hidden={view !== 'study'}><Study data={data} live={live} study={study} commit={commit} section={section} onSection={setSection} scene={scene} onScene={start} onKnown={setSkipped} onTeach={(p) => { setAsked(p); setView('practice'); }} /></div>
+        <div hidden={view !== 'translate'}><Learn data={live} notes={notes} commit={commit} onPractise={practise} /></div>
+        {view === 'phrases' && <Phrases data={{ ...live, items: live.items.filter((i) => i.kanji) }} commit={commit} onPractise={practise} />}
         {view === 'settings' && <Settings data={data} commit={commit} onSignedIn={() => void backUp()} onRestored={() => setRestores((n) => n + 1)} />}
       </main>
     </div>

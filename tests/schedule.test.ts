@@ -1,7 +1,7 @@
 process.env.TZ = 'America/Los_Angeles'; // has clock changes
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyRating, buildQueue, DAILY_CAP, migrateCards, minutesFor, NEW_PER_DAY, newSchedule } from '../src/schedule';
+import { applyRating, buildQueue, DAILY_CAP, dueReviews, isAside, markKnown, migrateCards, minutesFor, NEW_PER_DAY, newSchedule, sayable, setAside, slipping } from '../src/schedule';
 import type { Attempt, Item, LegacyCard, Rating, Schedule } from '../src/types';
 
 const at = (s: string) => new Date(s); // no zone: local time
@@ -56,18 +56,76 @@ test('queue: due reviews first, then a few new ones, your own phrases before sta
   assert.equal(q.length, 1 + NEW_PER_DAY);
 });
 
-test('after a missed week the queue is capped, oldest first, with nothing new until it drains', () => {
+test('after a missed week the queue is capped, oldest first, with one new phrase of my own and nothing else new', () => {
   const ids = Array.from({ length: 60 }, (_, i) => `r${i}`);
-  const schedules = [...ids.map((id, i) => reviewed(id, `2026-12-${String(10 + (i % 10)).padStart(2, '0')}T00:00`)), fresh('new')];
-  const items = [...ids, 'new'].map((i) => item(i));
+  const schedules = [...ids.map((id, i) => reviewed(id, `2026-12-${String(10 + (i % 10)).padStart(2, '0')}T00:00`)), fresh('new'), fresh('built-in')];
+  const items = [...[...ids, 'new'].map((i) => item(i)), item('built-in', 'starter')];
   const now = at('2026-12-22T09:00');
   const q = buildQueue(items, schedules, [], now);
   assert.equal(q.length, DAILY_CAP);
-  assert.ok(q.every((s) => s.id !== 'new'));
+  assert.equal(q[3].id, 'new'); // early, so that a short session reaches it
+  assert.ok(q.every((s) => s.id !== 'built-in'));
+  assert.ok(buildQueue(items, schedules, [attempt('new', '2026-12-22T08:00', { was_new: true })], now).every((s) => s.last_review)); // one a day
   assert.equal(q[0].due_date, at('2026-12-10T00:00').toISOString());
   const done = q.slice(0, 20).map((s) => attempt(s.item_id, '2026-12-22T08:00'));
   assert.equal(buildQueue(items, schedules, done, now).length, DAILY_CAP - 20);
   assert.equal(buildQueue(items, schedules, done, now, 5).length, DAILY_CAP - 15);
+});
+
+test('queue: with a full day nothing is added past the limit, and nothing at all once it is used up', () => {
+  const now = at('2026-12-22T09:00');
+  const ids = Array.from({ length: DAILY_CAP + 1 }, (_, i) => `r${i}`);
+  const items = [...ids, 'new'].map((i) => item(i));
+  const all = [...ids.map((id) => reviewed(id, '2026-12-20T00:00')), fresh('new')];
+  for (const n of [DAILY_CAP, DAILY_CAP + 1]) {
+    const q = buildQueue(items, [...all.slice(0, n), all.at(-1)!], [], now);
+    assert.equal(q.length, DAILY_CAP);
+    assert.equal(q.filter((s) => !s.last_review).length, 1);
+  }
+  const used = Array.from({ length: DAILY_CAP }, (_, i) => attempt(`x${i}`, '2026-12-22T08:00'));
+  assert.deepEqual(buildQueue(items, all, used, now), []);
+  // Both directions of one phrase: the review wins, and its new pair waits.
+  const pair = { ...fresh('r0'), id: 'pair', direction: 'recognition' as const };
+  assert.ok(buildQueue(items, [...all.slice(0, DAILY_CAP), pair], [], now).every((s) => s.id !== 'pair'));
+});
+
+test('a card that keeps slipping is noticed, can be set aside for a month, and still counts as reviewed', () => {
+  const now = at('2026-12-22T09:00');
+  let s = fresh();
+  const log: Attempt[] = [];
+  for (const day of [16, 18, 20]) {
+    assert.equal(slipping(s, log), log.length >= 2);
+    const when = `2026-12-${day}T09:00`;
+    log.push(attempt('a', when, { rating: 'again' }));
+    s = applyRating(s, 'again', at(when));
+  }
+  assert.ok(slipping(s, log));
+  assert.ok(!slipping(s, [...log, ...['20', '21'].flatMap((d) => [`2026-12-${d}T10:00`, `2026-12-${d}T11:00`]).map((w) => attempt('a', w, { rating: 'good' }))]));
+  const away = setAside(s, now);
+  assert.equal(daysOut(away, '2026-12-22'), 30);
+  assert.equal(away.reviews, s.reviews + 1); // so it wins over the copy on another device
+  assert.ok(isAside(away) && !isAside(s));
+  assert.deepEqual(dueReviews([item('a')], [away], [], at('2027-01-10T09:00')), []);
+  assert.equal(dueReviews([item('a')], [away], [], at('2027-01-21T09:00')).length, 1);
+});
+
+test('a card marked as known in practice keeps its id and comes back in a month', () => {
+  const known = markKnown(fresh(), at('2026-12-22T09:00'));
+  assert.equal(known.id, 'a');
+  assert.equal(known.reviews, 1);
+  assert.equal(daysOut(known, '2026-12-22'), 30);
+});
+
+test('sentences said from memory: right on two days and right the last time', () => {
+  const say = (id: string, day: string, rating: Rating, o = {}) => attempt(id, `2026-12-${day}T09:00`, { rating, ...o });
+  const data = {
+    items: ['a', 'b', 'c', 'd'].map((i) => item(i)),
+    schedules: [fresh('a'), fresh('b'), fresh('c'), { ...fresh('d'), direction: 'recognition' as const }],
+    attempts: [say('a', '01', 'good'), say('a', '05', 'hard'), say('b', '01', 'good'), say('b', '03', 'good'), say('b', '06', 'again'), say('c', '01', 'good'), say('c', '02', 'good', { scheduled: false }), say('d', '01', 'good'), say('d', '05', 'good')],
+  };
+  assert.equal(sayable(data), 1);
+  assert.equal(sayable(data, at('2026-12-04T09:00')), 1); // b, before it was forgotten
+  assert.equal(sayable({ ...data, items: [] }), 0);
 });
 
 test('queue: today counts from local midnight; new limit, deleted items and sibling cards are respected', () => {

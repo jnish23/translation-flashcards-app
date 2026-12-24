@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
 
-const LONGEST = 30_000; // ms, in case it is left running
+const LONGEST = 30; // seconds, in case it is left running
 
 function problem(error: unknown): string {
   const name = (error as Error).name;
@@ -11,7 +11,7 @@ function problem(error: unknown): string {
 }
 
 /** One tap starts, the next one stops and hands over the clip. The microphone is only on in between. */
-export function RecordButton({ label, disabled, onClip }: { label: string; disabled?: boolean; onClip: (clip: Blob) => void }) {
+export function RecordButton({ label, disabled, seconds = LONGEST, onClip }: { label: string; disabled?: boolean; seconds?: number; onClip: (clip: Blob) => void }) {
   const [state, setState] = useState<'idle' | 'starting' | 'recording'>('idle');
   const [error, setError] = useState('');
   const recorder = useRef<MediaRecorder | null>(null);
@@ -38,7 +38,7 @@ export function RecordButton({ label, disabled, onClip }: { label: string; disab
       const active = new MediaRecorder(stream, { mimeType });
       const parts: Blob[] = [];
       const began = Date.now();
-      const limit = setTimeout(() => { if (active.state === 'recording') active.stop(); }, LONGEST);
+      const limit = setTimeout(() => { if (active.state === 'recording') active.stop(); }, seconds * 1000);
       active.ondataavailable = (e) => parts.push(e.data);
       active.onstop = () => {
         clearTimeout(limit);
